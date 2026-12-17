@@ -1,0 +1,8 @@
+{
+  "name": "Age of Elections",
+  "description": "Tactile arcade lane-defense strategy game across four eras with articulated characters, dynamic procedural music, and iconic meme voices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
