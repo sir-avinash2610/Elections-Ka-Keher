@@ -1,15 +1,68 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CampaignSkinsModal } from './components/CampaignSkinsModal';
 import { GameHud } from './components/GameHud';
 import { GameOverlayModal } from './components/GameOverlayModal';
-import { AGES, getRepairCost } from './game/config';
+import { RotatePromptOverlay } from './components/RotatePromptOverlay';
+import { SoundDrawerModal } from './components/SoundDrawerModal';
+import { AGES, getRepairCost, HERO_ACTIVE_DURATION, HERO_DROP_COOLDOWN } from './game/config';
 import { GameEngine } from './game/engine';
-import { Difficulty, GameSpeed, HudSnapshot, MemeToast } from './game/types';
+import { loadCampaignProgress } from './game/storage';
+import {
+  BannerId,
+  CameraPreset,
+  Difficulty,
+  GameSpeed,
+  HudSnapshot,
+  MemeToast,
+  PaletteId,
+} from './game/types';
+
+function shouldShowRotatePrompt(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h <= w) return false;
+  const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const hasTouch = navigator.maxTouchPoints > 0;
+  return isCoarsePointer || hasTouch || w <= 900;
+}
+
+async function tryLockLandscape(): Promise<void> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  try {
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const isTouchDevice =
+      (window.matchMedia?.('(pointer: coarse)').matches ?? false) || navigator.maxTouchPoints > 0;
+    if (isTouchDevice && !document.fullscreenElement) {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      } else if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+      }
+    }
+  } catch {
+    // Fullscreen can be blocked by browser policy; orientation lock or manual rotate handles it.
+  }
+  try {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: 'landscape') => Promise<void>;
+    };
+    if (orientation?.lock) {
+      await orientation.lock('landscape');
+    }
+  } catch {
+    // Unsupported (e.g. iOS Safari) — handled by RotatePromptOverlay.
+  }
+}
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'TITLE_MENU',
   winner: null,
   difficulty: 'normal',
   gameSpeed: 1,
+  cameraPreset: 'manual',
   elapsed: 0,
   gold: 185,
   xp: 0,
@@ -32,6 +85,14 @@ const INITIAL_HUD: HudSnapshot = {
   currentAgeTurret: AGES[0].turret,
   ultCooldown: 0,
   ultMaxCooldown: 40,
+  heroCooldown: 0,
+  heroMaxCooldown: HERO_DROP_COOLDOWN,
+  heroActiveTime: 0,
+  heroActiveMax: HERO_ACTIVE_DURATION,
+  boothOwner: null,
+  boothProgress: 0,
+  boothContested: false,
+  activeBoss: null,
   repairCost: getRepairCost(0),
   repairCooldown: 0,
   repairMaxCooldown: 15,
@@ -40,25 +101,38 @@ const INITIAL_HUD: HudSnapshot = {
     enemiesDefeated: 0,
     goldEarned: 0,
     highestAge: 1,
+    ultKills: 0,
+    bossesDefeated: 0,
+    boothControlSec: 0,
+    topUnitName: '—',
+    topUnitDamage: 0,
+    isNewBestTime: false,
+    newlyUnlockedLabel: null,
   },
   winsCount: 0,
+  campaign: loadCampaignProgress(),
   musicMuted: false,
   voiceMuted: false,
   sfxMuted: false,
 };
 
 export default function App() {
-  const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [memeToast, setMemeToast] = useState<MemeToast | null>(null);
+  const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
+  const [campaignModalOpen, setCampaignModalOpen] = useState(false);
+  const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() => shouldShowRotatePrompt());
 
   useEffect(() => {
-    const canvas = mainCanvasRef.current;
-    if (!canvas) return;
+    const mountEl = mountRef.current;
+    const overlayCanvas = overlayCanvasRef.current;
+    if (!mountEl || !overlayCanvas) return;
 
     const handleMemeToast = (toast: MemeToast) => {
       setMemeToast(toast);
@@ -68,12 +142,23 @@ export default function App() {
       }, 2800);
     };
 
-    const engine = new GameEngine(canvas, miniCanvasRef.current, setHud, handleMemeToast);
+    const engine = new GameEngine(mountEl, overlayCanvas, miniCanvasRef.current, setHud, handleMemeToast);
     engineRef.current = engine;
     engine.startLoop();
 
-    const onResize = () => engine.resize();
-    const onPointerMove = (e: PointerEvent) => engine.setPointerPosition(e.clientX, e.clientY);
+    let orientTimer: ReturnType<typeof setTimeout> | null = null;
+    const syncViewport = () => {
+      engine.resize();
+      setIsPortraitMobile(shouldShowRotatePrompt());
+    };
+    const onResize = () => syncViewport();
+    const onOrientationChange = () => {
+      syncViewport();
+      if (orientTimer) clearTimeout(orientTimer);
+      orientTimer = setTimeout(syncViewport, 200);
+    };
+    const onPointerMove = (e: PointerEvent) =>
+      engine.setPointerPosition(e.clientX, e.clientY, e.pointerType);
     const onPointerUp = () => engine.endCanvasDrag();
     const onKeyDown = (e: KeyboardEvent) => {
       engine.setKey(e.code, true);
@@ -88,6 +173,7 @@ export default function App() {
       else if (e.key === '3') engine.queuePlayerUnit(2);
       else if (e.key === '4') engine.queuePlayerUnit(3);
       else if (lower === 'e') engine.evolvePlayerAge();
+      else if (lower === 'h') engine.triggerLeftHeroDrop();
       else if (lower === 'q') engine.triggerLeftUltimate();
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -95,16 +181,24 @@ export default function App() {
     };
 
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientationChange);
+    window.visualViewport?.addEventListener('resize', onResize);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    syncViewport();
 
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (orientTimer) clearTimeout(orientTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       engine.destroy();
@@ -112,7 +206,11 @@ export default function App() {
     };
   }, []);
 
-  const handleCanvasPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+  useEffect(() => {
+    engineRef.current?.setMinimapCanvas(miniCanvasRef.current);
+  }, [hud.phase]);
+
+  const handleCanvasPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     engineRef.current?.startCanvasDrag(e.clientX);
   }, []);
 
@@ -152,6 +250,30 @@ export default function App() {
     engineRef.current?.triggerLeftUltimate();
   }, []);
 
+  const handleTriggerHeroDrop = useCallback(() => {
+    engineRef.current?.triggerLeftHeroDrop();
+  }, []);
+
+  const handleSetCameraPreset = useCallback((preset: CameraPreset) => {
+    engineRef.current?.setCameraPreset(preset);
+  }, []);
+
+  const handleEquipBanner = useCallback((id: BannerId) => {
+    engineRef.current?.equipBanner(id);
+  }, []);
+
+  const handleEquipPalette = useCallback((id: PaletteId) => {
+    engineRef.current?.equipPalette(id);
+  }, []);
+
+  const handleClipsChanged = useCallback(() => {
+    engineRef.current?.reloadCustomAudio();
+  }, []);
+
+  const handlePreviewBlob = useCallback((blob: Blob) => {
+    engineRef.current?.playCustomPreview(blob);
+  }, []);
+
   const handleSetSpeed = useCallback((speed: GameSpeed) => {
     engineRef.current?.setGameSpeed(speed);
   }, []);
@@ -176,16 +298,31 @@ export default function App() {
     engineRef.current?.togglePause();
   }, []);
 
+  const handleRequestLandscape = useCallback(() => {
+    void tryLockLandscape();
+  }, []);
+
   const handleStartOrRestart = useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      ((window.matchMedia?.('(pointer: coarse)').matches ?? false) || navigator.maxTouchPoints > 0)
+    ) {
+      void tryLockLandscape();
+    }
     engineRef.current?.startNewGame();
   }, []);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#0b0a14]">
-      <canvas
-        ref={mainCanvasRef}
+    <main className="relative h-dvh w-screen overflow-hidden bg-[#0b0a14]">
+      <div
+        ref={mountRef}
         onPointerDown={handleCanvasPointerDown}
-        className="block h-full w-full cursor-crosshair touch-none active:cursor-grabbing"
+        className="h-full w-full cursor-crosshair touch-none active:cursor-grabbing"
+      />
+      <canvas
+        ref={overlayCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 h-full w-full"
       />
 
       <GameHud
@@ -201,6 +338,9 @@ export default function App() {
         onTurretAction={handleTurretAction}
         onTurretSell={handleTurretSell}
         onTriggerUltimate={handleTriggerUltimate}
+        onTriggerHeroDrop={handleTriggerHeroDrop}
+        onSetCameraPreset={handleSetCameraPreset}
+        onOpenSoundDrawer={() => setSoundDrawerOpen(true)}
         onSetSpeed={handleSetSpeed}
         onToggleMusic={handleToggleMusic}
         onToggleVoice={handleToggleVoice}
@@ -213,6 +353,28 @@ export default function App() {
         hud={hud}
         onSelectDifficulty={handleSelectDifficulty}
         onStartPlay={handleStartOrRestart}
+        onOpenCampaign={() => setCampaignModalOpen(true)}
+        onOpenSoundDrawer={() => setSoundDrawerOpen(true)}
+      />
+
+      <SoundDrawerModal
+        open={soundDrawerOpen}
+        onClose={() => setSoundDrawerOpen(false)}
+        onClipsChanged={handleClipsChanged}
+        onPreviewBlob={handlePreviewBlob}
+      />
+
+      <CampaignSkinsModal
+        open={campaignModalOpen}
+        campaign={hud.campaign}
+        onClose={() => setCampaignModalOpen(false)}
+        onEquipBanner={handleEquipBanner}
+        onEquipPalette={handleEquipPalette}
+      />
+
+      <RotatePromptOverlay
+        visible={isPortraitMobile}
+        onRequestLandscape={handleRequestLandscape}
       />
     </main>
   );

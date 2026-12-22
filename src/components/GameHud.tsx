@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
-  FastForward,
+  ChevronDown,
+  ChevronUp,
+  Crown,
+  Flag,
   Lock,
   MessageSquare,
   MessageSquareOff,
@@ -9,14 +13,17 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Shield,
+  SlidersHorizontal,
   Star,
   Volume2,
   VolumeX,
   Wrench,
   Zap,
 } from 'lucide-react';
-import { formatTime, getUnitUpgradeCost, SLOT_UNLOCK_COSTS } from '../game/config';
-import { GameSpeed, HudSnapshot, MemeToast } from '../game/types';
+import { formatTime, getStarStatMultiplier, getUnitUpgradeCost, SLOT_UNLOCK_COSTS } from '../game/config';
+import { getRoleCounterLabel, getUnitRole } from '../game/storage';
+import { CameraPreset, GameSpeed, HudSnapshot, MemeToast } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -31,6 +38,9 @@ interface GameHudProps {
   onTurretAction: () => void;
   onTurretSell: () => void;
   onTriggerUltimate: () => void;
+  onTriggerHeroDrop: () => void;
+  onSetCameraPreset: (preset: CameraPreset) => void;
+  onOpenSoundDrawer: () => void;
   onSetSpeed: (speed: GameSpeed) => void;
   onToggleMusic: () => void;
   onToggleVoice: () => void;
@@ -40,48 +50,32 @@ interface GameHudProps {
 }
 
 const ERA_PANEL_STYLES: string[] = [
-  // Era 1: Carved Sandstone & Brass
-  'border-amber-400/50 bg-gradient-to-b from-amber-950/92 via-stone-900/95 to-stone-950/96 shadow-[0_10px_28px_rgba(120,53,15,0.45),inset_0_1px_0_rgba(253,230,138,0.2)]',
-  // Era 2: Bazaar Jade & Lacquer
-  'border-emerald-400/50 bg-gradient-to-b from-emerald-950/92 via-teal-950/94 to-zinc-950/96 shadow-[0_10px_28px_rgba(6,78,59,0.48),inset_0_1px_0_rgba(167,243,208,0.2)]',
-  // Era 3: Peacock Teal & Gold
-  'border-teal-400/50 bg-gradient-to-b from-teal-950/92 via-emerald-950/93 to-stone-950/96 shadow-[0_10px_28px_rgba(17,94,89,0.48),inset_0_1px_0_rgba(153,246,228,0.2)]',
-  // Era 4: Crimson Garnet & Gold
-  'border-rose-400/55 bg-gradient-to-b from-rose-950/92 via-red-950/92 to-neutral-950/96 shadow-[0_10px_28px_rgba(136,19,55,0.5),inset_0_1px_0_rgba(254,205,211,0.2)]',
-  // Era 5: Royal Amethyst & Studio Chrome
-  'border-fuchsia-400/55 bg-gradient-to-b from-purple-950/92 via-fuchsia-950/90 to-zinc-950/96 shadow-[0_10px_28px_rgba(112,26,117,0.5),inset_0_1px_0_rgba(245,208,254,0.22)]',
-  // Era 6: Cyber Cyan & Jade Alloy
-  'border-cyan-400/55 bg-gradient-to-b from-cyan-950/92 via-teal-950/92 to-zinc-950/96 shadow-[0_10px_28px_rgba(14,116,144,0.5),inset_0_1px_0_rgba(165,243,252,0.22)]',
-  // Era 7: Stratospheric Indigo & Gold
-  'border-violet-400/55 bg-gradient-to-b from-violet-950/92 via-indigo-950/92 to-neutral-950/96 shadow-[0_10px_28px_rgba(76,29,149,0.52),inset_0_1px_0_rgba(221,214,254,0.24)]',
-  // Era 8: Prismatic Nebula & Gold
-  'border-amber-300/60 bg-gradient-to-b from-fuchsia-950/92 via-rose-950/90 to-stone-950/96 shadow-[0_10px_30px_rgba(245,158,11,0.42),inset_0_1px_0_rgba(253,230,138,0.28)]',
+  'border-amber-400/45 bg-stone-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-emerald-400/45 bg-zinc-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-teal-400/45 bg-stone-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-rose-400/45 bg-neutral-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-fuchsia-400/45 bg-zinc-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-cyan-400/45 bg-zinc-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-violet-400/45 bg-neutral-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
+  'border-amber-300/55 bg-stone-950/92 shadow-[0_8px_24px_rgba(0,0,0,0.55)]',
 ];
 
 const UNIT_ARCHETYPE_STYLES = [
-  // Slot 1: Melee — Garnet Crimson
   {
-    card: 'border-rose-400/50 bg-gradient-to-b from-rose-800/90 to-rose-950/95 hover:border-rose-300 hover:from-rose-700',
+    card: 'border-rose-400/45 bg-gradient-to-b from-rose-800/90 to-rose-950/95 hover:border-rose-300 hover:from-rose-700',
     accent: 'text-rose-200',
-    shadow: 'shadow-[0_4px_0_#4c0519,inset_0_1px_0_rgba(255,255,255,0.2)]',
   },
-  // Slot 2: Ranged — Peacock Teal
   {
-    card: 'border-teal-400/50 bg-gradient-to-b from-teal-800/90 to-emerald-950/95 hover:border-teal-300 hover:from-teal-700',
+    card: 'border-teal-400/45 bg-gradient-to-b from-teal-800/90 to-emerald-950/95 hover:border-teal-300 hover:from-teal-700',
     accent: 'text-teal-200',
-    shadow: 'shadow-[0_4px_0_#042f2e,inset_0_1px_0_rgba(255,255,255,0.2)]',
   },
-  // Slot 3: Heavy — Royal Amethyst
   {
-    card: 'border-violet-400/50 bg-gradient-to-b from-violet-800/90 to-purple-950/95 hover:border-violet-300 hover:from-violet-700',
+    card: 'border-violet-400/45 bg-gradient-to-b from-violet-800/90 to-purple-950/95 hover:border-violet-300 hover:from-violet-700',
     accent: 'text-violet-200',
-    shadow: 'shadow-[0_4px_0_#2e1065,inset_0_1px_0_rgba(255,255,255,0.2)]',
   },
-  // Slot 4: Siege — Burnished Gold
   {
-    card: 'border-amber-400/55 bg-gradient-to-b from-amber-700/90 to-stone-900/95 hover:border-amber-300 hover:from-amber-600',
+    card: 'border-amber-400/50 bg-gradient-to-b from-amber-700/90 to-stone-900/95 hover:border-amber-300 hover:from-amber-600',
     accent: 'text-amber-200',
-    shadow: 'shadow-[0_4px_0_#451a03,inset_0_1px_0_rgba(255,255,255,0.22)]',
   },
 ] as const;
 
@@ -98,6 +92,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTurretAction,
   onTurretSell,
   onTriggerUltimate,
+  onTriggerHeroDrop,
+  onSetCameraPreset,
+  onOpenSoundDrawer,
   onSetSpeed,
   onToggleMusic,
   onToggleVoice,
@@ -106,9 +103,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRestart,
 }) => {
   const [goldPop, setGoldPop] = useState(false);
-  const [xpPop, setXpPop] = useState(false);
+  const [turretsOpen, setTurretsOpen] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
   const prevGoldRef = useRef(hud.gold);
-  const prevXpRef = useRef(hud.xp);
   const draggingMiniRef = useRef(false);
 
   useEffect(() => {
@@ -122,42 +119,39 @@ export const GameHud: React.FC<GameHudProps> = ({
   }, [hud.gold]);
 
   useEffect(() => {
-    if (hud.xp > prevXpRef.current) {
-      setXpPop(true);
-      const t = setTimeout(() => setXpPop(false), 160);
-      prevXpRef.current = hud.xp;
-      return () => clearTimeout(t);
-    }
-    prevXpRef.current = hud.xp;
-  }, [hud.xp]);
-
-  useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       if (!draggingMiniRef.current || !miniCanvasRef.current) return;
       const rect = miniCanvasRef.current.getBoundingClientRect();
-      onScrubMinimap((e.clientX - rect.left) / rect.width);
+      if (rect.width > 0) {
+        onScrubMinimap((e.clientX - rect.left) / rect.width);
+      }
     };
     const handlePointerUp = () => {
       draggingMiniRef.current = false;
     };
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [miniCanvasRef, onScrubMinimap]);
 
   const handleMinimapPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     draggingMiniRef.current = true;
     const rect = e.currentTarget.getBoundingClientRect();
-    onScrubMinimap((e.clientX - rect.left) / rect.width);
+    if (rect.width > 0) {
+      onScrubMinimap((e.clientX - rect.left) / rect.width);
+    }
   };
 
   const eraPanelClass = ERA_PANEL_STYLES[hud.age] ?? ERA_PANEL_STYLES[0];
   const canEvolve = hud.nextXpCost !== null && hud.xp >= hud.nextXpCost;
   const leftHpPct = Math.max(0, Math.min(100, (hud.leftHp / Math.max(1, hud.leftMaxHp)) * 100));
   const rightHpPct = Math.max(0, Math.min(100, (hud.rightHp / Math.max(1, hud.rightMaxHp)) * 100));
+  const builtTurretCount = hud.turretSlots.filter(Boolean).length;
 
   const sel = hud.selectedSlot;
   const slotUnlocked = hud.slotsUnlocked[sel];
@@ -176,8 +170,7 @@ export const GameHud: React.FC<GameHudProps> = ({
     turretBtnDisabled = hud.gold < unlockCost;
     turretBtnTone = 'from-violet-500 to-purple-700';
   } else if (!existingTurret) {
-    const firstWord = currentAgeTurret.name.split(' ')[0];
-    turretBtnLabel = `Build ${firstWord} (${currentAgeTurret.cost}g)`;
+    turretBtnLabel = `Build ${currentAgeTurret.name.split(' ')[0]} (${currentAgeTurret.cost}g)`;
     turretBtnDisabled = hud.gold < currentAgeTurret.cost;
     turretBtnTone = 'from-emerald-500 to-teal-700';
   } else if (existingTurret.age < hud.age) {
@@ -207,7 +200,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const memeCharacterLabel =
     memeToast?.character === 'modi'
-      ? 'Modi'
+      ? 'Modi Ji'
       : memeToast?.character === 'rahul'
         ? 'Rahul'
         : 'Kejriwal';
@@ -217,531 +210,691 @@ export const GameHud: React.FC<GameHudProps> = ({
       ? 'border-amber-400/85'
       : memeToast?.character === 'rahul'
         ? 'border-teal-400/85'
-        : 'border-fuchsia-400/85';
+        : 'border-sky-400/85';
 
   const memeNameClass =
     memeToast?.character === 'modi'
       ? 'text-amber-300'
       : memeToast?.character === 'rahul'
         ? 'text-teal-300'
-        : 'text-fuchsia-300';
+        : 'text-sky-300';
+
+  const showHud = hud.phase === 'PLAYING' || hud.phase === 'PAUSED' || hud.phase === 'COLLAPSING';
 
   return (
     <>
-      {/* TOP HUD */}
-      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-start justify-between gap-2.5 xl:flex-nowrap">
-        {/* TOP-LEFT: ECONOMY, 8-ERA EVOLUTION & BASE HP */}
-        <div
-          className={`pointer-events-auto flex min-w-[285px] flex-col gap-2 rounded-2xl border-2 px-3.5 py-2.5 transition-colors duration-300 ${eraPanelClass}`}
-        >
-          <div className="flex items-center gap-2 text-sm font-extrabold">
+      {/* SLEEK SINGLE-ROW TOP BAR (keeps the center 3D sky & tall warriors 100% open across desktop, tablet & mobile landscape!) */}
+      {showHud && (
+        <header className="safe-top safe-inset-x pointer-events-none fixed z-20 flex items-center justify-between gap-2 short:gap-1 max-[1024px]:gap-1">
+          {/* LEFT: Gold, XP, Era & Evolve */}
+          <div
+            className={`pointer-events-auto flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs max-[1024px]:gap-1.5 max-[1024px]:px-2 max-[1024px]:py-1 max-[1024px]:text-[11px] short:gap-1 short:rounded-lg short:px-1.5 short:py-0.5 short:text-[10px] ${eraPanelClass}`}
+          >
             <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-950/70 px-2.5 py-1 text-amber-300 shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)] transition-transform duration-150 ${
+              className={`inline-flex items-center gap-1 font-extrabold text-amber-300 transition-transform duration-150 short:gap-0.5 ${
                 goldPop ? 'scale-110' : 'scale-100'
               }`}
+              title="Gold"
             >
-              <span aria-hidden="true">🪙</span>
+              <span aria-hidden="true" className="short:text-[10px]">🪙</span>
               <span className="font-mono-num">{hud.gold}</span>
             </div>
 
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-950/70 px-2.5 py-1 text-cyan-300 shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)] transition-transform duration-150 ${
-                xpPop ? 'scale-110' : 'scale-100'
-              }`}
-            >
-              <span aria-hidden="true">⭐</span>
+            <span aria-hidden="true" className="text-zinc-600">
+              ·
+            </span>
+
+            <div className="inline-flex items-center gap-1 font-extrabold text-cyan-300 short:gap-0.5" title="XP">
+              <span aria-hidden="true" className="short:text-[10px]">⭐</span>
               <span className="font-mono-num">{hud.xp}</span>
-              <span className="text-xs font-bold text-cyan-200/80">XP</span>
             </div>
 
-            <span className="font-mono-num ml-auto text-xs font-semibold text-amber-100/85">
-              {formatTime(hud.elapsed)}
+            <span aria-hidden="true" className="text-zinc-600">
+              ·
             </span>
-          </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs text-stone-300">
-              Era <span className="font-mono-num font-bold text-amber-200">{hud.age + 1}/8</span>
-              <span aria-hidden="true" className="mx-1.5 text-stone-500">
-                ·
-              </span>
-              <strong className="font-bold text-amber-50">{hud.ageName}</strong>
+            <div className="flex items-center gap-1 whitespace-nowrap text-stone-200">
+              <span className="font-mono-num font-bold text-amber-200">E{hud.age + 1}</span>
+              <span className="hidden text-zinc-400 xl:inline">{hud.ageName}</span>
             </div>
 
             <button
               type="button"
               onClick={onEvolve}
               disabled={!canEvolve}
-              className={`relative overflow-hidden whitespace-nowrap shrink-0 rounded-lg border border-white/25 px-2.5 py-1.5 text-xs font-extrabold text-stone-950 transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+              title="Advance to the next Era [E]"
+              className={`relative shrink-0 overflow-hidden whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-0.5 max-[1024px]:text-[10px] short:rounded-md short:px-1.5 short:py-0.5 short:text-[9px] ${
                 canEvolve
-                  ? 'animate-evolve-bounce cursor-pointer bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 shadow-[0_3px_0_#78350f,0_0_16px_rgba(251,191,36,0.55)] hover:-translate-y-0.5 active:translate-y-0.5'
-                  : 'cursor-not-allowed bg-stone-700/80 text-stone-400 opacity-60'
+                  ? 'animate-evolve-bounce cursor-pointer bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 text-stone-950 shadow-[0_0_14px_rgba(251,191,36,0.5)] hover:brightness-110'
+                  : 'cursor-not-allowed bg-zinc-800/80 text-zinc-400 opacity-65'
               }`}
             >
-              {canEvolve && (
-                <span
-                  aria-hidden="true"
-                  className="animate-shine-sweep pointer-events-none absolute inset-y-0 left-0 w-2/5 bg-gradient-to-r from-transparent via-white/55 to-transparent"
-                />
+              {hud.nextXpCost === null ? (
+                'Max'
+              ) : canEvolve ? (
+                <>
+                  <span>Evolve!</span>
+                  <span className="hidden xl:inline"> [E]</span>
+                </>
+              ) : (
+                <>
+                  <span className="hidden min-[820px]:inline">Evolve </span>
+                  <span className="font-mono-num">{hud.nextXpCost}</span>
+                </>
               )}
-              <span className="relative z-10">
-                {hud.nextXpCost === null ? 'Final Era' : `Evolve (${hud.nextXpCost} XP)`}
-              </span>
             </button>
           </div>
 
-          {/* BASE HP BARS */}
-          <div className="mt-0.5 flex flex-col gap-1.5">
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="w-[74px] truncate font-bold text-amber-300">Modi Base</span>
-              <div className="relative h-2.5 flex-1 overflow-hidden rounded-full border border-amber-400/25 bg-black/70">
-                <svg viewBox="0 0 100 10" preserveAspectRatio="none" className="block h-full w-full">
-                  <rect
-                    x="0"
-                    y="0"
-                    width={leftHpPct}
-                    height="10"
-                    fill="rgba(255,255,255,0.55)"
-                    className="transition-all duration-500 ease-out"
-                  />
-                  <rect
-                    x="0"
-                    y="0"
-                    width={leftHpPct}
-                    height="10"
-                    fill="#f59e0b"
-                    className="transition-all duration-150 ease-out"
-                  />
-                </svg>
-              </div>
-              <span className="font-mono-num w-[76px] text-right font-semibold text-amber-100/90">
-                {hud.leftHp}/{hud.leftMaxHp}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="w-[74px] truncate font-bold text-teal-300">Rahul Base</span>
-              <div className="relative h-2.5 flex-1 overflow-hidden rounded-full border border-teal-400/25 bg-black/70">
-                <svg viewBox="0 0 100 10" preserveAspectRatio="none" className="block h-full w-full">
-                  <rect
-                    x="0"
-                    y="0"
-                    width={rightHpPct}
-                    height="10"
-                    fill="rgba(255,255,255,0.55)"
-                    className="transition-all duration-500 ease-out"
-                  />
-                  <rect
-                    x="0"
-                    y="0"
-                    width={rightHpPct}
-                    height="10"
-                    fill="#14b8a6"
-                    className="transition-all duration-150 ease-out"
-                  />
-                </svg>
-              </div>
-              <span className="font-mono-num w-[76px] text-right font-semibold text-teal-100/90">
-                {hud.rightHp}/{hud.rightMaxHp}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* TOP-CENTER: MINIMAP, 1x-3x SPEED & AUDIO CONTROLS */}
-        <div className="pointer-events-auto order-3 flex w-full flex-col items-center xl:order-2 xl:w-auto">
+          {/* CENTER: Compact Base HP Tug-of-War + Minimap + Booth Status (always visible in landscape!) */}
           <div
-            className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 px-3 py-2 transition-colors duration-300 ${eraPanelClass}`}
+            className={`pointer-events-auto flex min-w-0 shrink items-center gap-2.5 rounded-xl border px-3 py-1.5 max-[1279px]:gap-1.5 max-[1279px]:px-2 max-[1024px]:gap-1 max-[1024px]:px-1.5 max-[1024px]:py-1 short:gap-1 short:rounded-lg short:px-1.5 short:py-0.5 ${eraPanelClass}`}
           >
-            <canvas
-              ref={miniCanvasRef}
-              width={270}
-              height={34}
-              onPointerDown={handleMinimapPointerDown}
-              aria-label="Battlefield minimap. Drag to pan camera."
-              className="h-[34px] w-[270px] cursor-pointer rounded-lg border border-white/20 bg-black/75"
-            />
-
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {/* SPEED TOGGLES (1x / 2x / 3x) */}
-              <div
-                className="flex items-center gap-0.5 rounded-lg border border-white/15 bg-black/50 p-0.5"
-                role="group"
-                aria-label="Battle Speed"
-              >
-                <FastForward className="mx-1 h-3 w-3 text-amber-300" aria-hidden="true" />
-                {([1, 2, 3] as const).map((spd) => {
-                  const active = hud.gameSpeed === spd;
-                  const activeBg =
-                    spd === 1
-                      ? 'bg-emerald-500 text-stone-950'
-                      : spd === 2
-                        ? 'bg-amber-400 text-stone-950'
-                        : 'bg-rose-500 text-white';
-                  return (
-                    <button
-                      key={spd}
-                      type="button"
-                      onClick={() => onSetSpeed(spd)}
-                      title={`Set game speed to ${spd}x [F]`}
-                      className={`font-mono-num cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-extrabold transition ${
-                        active ? activeBg : 'text-stone-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {spd}x
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={onToggleMusic}
-                title="Toggle Background Music [M]"
-                className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-400/30 bg-emerald-950/75 px-2 py-1 text-[11px] font-bold text-emerald-100 transition hover:bg-emerald-900 active:translate-y-0.5 ${
-                  hud.musicMuted ? 'opacity-50' : ''
-                }`}
-              >
-                <Music className="h-3 w-3 text-emerald-300" />
-                <span>{hud.musicMuted ? 'Off' : 'Music'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                title="Toggle Gemini AI Voices [V]"
-                className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-fuchsia-400/30 bg-fuchsia-950/75 px-2 py-1 text-[11px] font-bold text-fuchsia-100 transition hover:bg-fuchsia-900 active:translate-y-0.5 ${
-                  hud.voiceMuted ? 'opacity-50' : ''
-                }`}
-              >
-                {hud.voiceMuted ? (
-                  <MessageSquareOff className="h-3 w-3 text-fuchsia-300" />
-                ) : (
-                  <MessageSquare className="h-3 w-3 text-fuchsia-300" />
-                )}
-                <span>{hud.voiceMuted ? 'Off' : 'Voices'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleSfx}
-                title="Toggle Sound Effects"
-                className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-cyan-400/30 bg-cyan-950/75 px-2 py-1 text-[11px] font-bold text-cyan-100 transition hover:bg-cyan-900 active:translate-y-0.5 ${
-                  hud.sfxMuted ? 'opacity-50' : ''
-                }`}
-              >
-                {hud.sfxMuted ? (
-                  <VolumeX className="h-3 w-3 text-cyan-300" />
-                ) : (
-                  <Volume2 className="h-3 w-3 text-cyan-300" />
-                )}
-                <span>{hud.sfxMuted ? 'Off' : 'SFX'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onTogglePause}
-                title="Pause or Resume Game [P]"
-                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-amber-400/30 bg-amber-950/75 px-2 py-1 text-[11px] font-bold text-amber-100 transition hover:bg-amber-900 active:translate-y-0.5"
-              >
-                {hud.phase === 'PAUSED' ? (
-                  <Play className="h-3 w-3 text-amber-300" />
-                ) : (
-                  <Pause className="h-3 w-3 text-amber-300" />
-                )}
-                <span>{hud.phase === 'PAUSED' ? 'Resume' : 'Pause'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onRestart}
-                title="Restart Match"
-                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-rose-400/30 bg-rose-950/75 px-2 py-1 text-[11px] font-bold text-rose-100 transition hover:bg-rose-900 active:translate-y-0.5"
-              >
-                <RotateCcw className="h-3 w-3 text-rose-300" />
-                <span>Reset</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* TOP-RIGHT: 4-UNIT RECRUITMENT + STAR UPGRADES + 4 TURRETS + REPAIR + ERA ULTIMATE */}
-        <div
-          className={`pointer-events-auto order-2 flex max-w-full flex-col gap-2 rounded-2xl border-2 px-3.5 py-2.5 transition-colors duration-300 xl:order-3 xl:max-w-[600px] ${eraPanelClass}`}
-        >
-          {/* 4 TROOP CARDS + PER-UNIT STAR UPGRADE */}
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {hud.roster.map((unit, idx) => {
-              const archetype = UNIT_ARCHETYPE_STYLES[idx] ?? UNIT_ARCHETYPE_STYLES[0];
-              const star = hud.unitStars[idx] ?? 1;
-              const upCost = getUnitUpgradeCost(unit, star);
-              const trainDisabled = hud.gold < unit.cost || hud.queueIcons.length >= 5;
-              const upDisabled = upCost === null || hud.gold < upCost;
-
-              return (
-                <div key={unit.name} className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onQueueUnit(idx)}
-                    disabled={trainDisabled}
-                    className={`relative flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-white transition duration-100 focus-visible:outline-2 focus-visible:outline-amber-300 ${archetype.card} ${archetype.shadow} ${
-                      trainDisabled
-                        ? 'cursor-not-allowed opacity-45 shadow-none'
-                        : 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0.5'
-                    }`}
-                  >
-                    <span className="font-mono-num absolute top-1 left-1.5 text-[9px] font-bold text-white/65">
-                      [{idx + 1}]
-                    </span>
-                    <span className={`absolute top-1 right-1.5 text-[9px] font-bold capitalize ${archetype.accent}`}>
-                      {unit.class}
-                    </span>
-                    <span className="mt-1 text-lg leading-none" aria-hidden="true">
-                      {unit.icon}
-                    </span>
-                    <span className="mt-0.5 max-w-full truncate text-[11px] font-extrabold">
-                      {unit.name}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono-num text-[11px] font-extrabold text-amber-300">
-                        {unit.cost}g
-                      </span>
-                      <span className="text-[10px] text-yellow-300" title={`Tier ${star}`}>
-                        {'★'.repeat(star)}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onUpgradeUnitStar(idx)}
-                    disabled={upDisabled}
-                    title={
-                      upCost === null
-                        ? 'Maximum Star Tier reached'
-                        : `Upgrade ${unit.name} to ★${star + 1} (+38% HP & DMG)`
-                    }
-                    className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-0.5 text-[10px] font-extrabold transition ${
-                      upCost === null
-                        ? 'cursor-default border-amber-400/40 bg-amber-950/60 text-amber-200'
-                        : upDisabled
-                          ? 'cursor-not-allowed border-white/10 bg-black/40 text-stone-400 opacity-50'
-                          : 'cursor-pointer border-amber-300/60 bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 hover:brightness-110 active:translate-y-0.5'
-                    }`}
-                  >
-                    <Star className="h-2.5 w-2.5 fill-current" />
-                    <span className="font-mono-num">
-                      {upCost === null ? '★3 Max' : `★${star + 1} (${upCost}g)`}
-                    </span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* SPAWN QUEUE STRIP */}
-          <div className="flex items-center gap-2 rounded-lg border border-white/12 bg-black/45 px-2.5 py-1 text-[11px]">
-            <span className="font-bold text-amber-200">Queue</span>
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
-              <svg viewBox="0 0 100 10" preserveAspectRatio="none" className="block h-full w-full">
-                <defs>
-                  <linearGradient id="queueJewelGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#10b981" />
-                    <stop offset="50%" stopColor="#f59e0b" />
-                    <stop offset="100%" stopColor="#f43f5e" />
-                  </linearGradient>
-                </defs>
-                <rect
-                  x="0"
-                  y="0"
-                  width={hud.queueProgressPct}
-                  height="10"
-                  fill="url(#queueJewelGrad)"
+            {/* Modi Base HP */}
+            <div className="flex items-center gap-1.5 max-[1024px]:gap-1">
+              <span className="whitespace-nowrap text-[10px] font-extrabold text-amber-300 max-[740px]:text-[8px] short:text-[8px]">
+                MODI
+              </span>
+              <div className="h-2.5 w-20 overflow-hidden rounded-full bg-zinc-800 max-[1279px]:w-14 max-[1024px]:w-10 max-[760px]:w-7 short:h-1.5">
+                <div
+                  className="h-full bg-amber-400 transition-all duration-150"
+                  style={{ width: `${leftHpPct}%` }}
                 />
-              </svg>
+              </div>
+              <span className="font-mono-num hidden w-9 text-right text-[10px] font-semibold text-amber-100 min-[820px]:inline max-[1024px]:w-7 max-[1024px]:text-[9px] short:text-[9px]">
+                {hud.leftHp}
+              </span>
             </div>
-            <div className="flex items-center gap-1">
-              {[0, 1, 2, 3, 4].map((slotIdx) => {
-                const icon = hud.queueIcons[slotIdx];
-                return (
-                  <div
-                    key={slotIdx}
-                    className={`flex h-[18px] w-[18px] items-center justify-center rounded border text-[11px] transition-transform duration-150 ${
-                      icon
-                        ? 'scale-105 border-amber-200 bg-gradient-to-b from-emerald-500 to-teal-700'
-                        : 'border-white/10 bg-white/8'
-                    }`}
-                  >
-                    {icon ?? ''}
-                  </div>
-                );
-              })}
+
+            {/* Minimap */}
+            <div className="relative flex shrink items-center">
+              <canvas
+                ref={miniCanvasRef}
+                width={176}
+                height={20}
+                onPointerDown={handleMinimapPointerDown}
+                aria-label="Battlefield minimap. Drag to pan camera."
+                className="h-[20px] w-[176px] cursor-pointer touch-none rounded border border-white/15 bg-black/80 max-[1279px]:w-[128px] max-[1024px]:w-[92px] max-[760px]:w-[64px] short:h-[14px]"
+              />
             </div>
+
+            {/* Rahul Base HP */}
+            <div className="flex items-center gap-1.5 max-[1024px]:gap-1">
+              <span className="font-mono-num hidden w-9 text-[10px] font-semibold text-teal-100 min-[820px]:inline max-[1024px]:w-7 max-[1024px]:text-[9px] short:text-[9px]">
+                {hud.rightHp}
+              </span>
+              <div className="h-2.5 w-20 overflow-hidden rounded-full bg-zinc-800 max-[1279px]:w-14 max-[1024px]:w-10 max-[760px]:w-7 short:h-1.5">
+                <div
+                  className="ml-auto h-full bg-teal-400 transition-all duration-150"
+                  style={{ width: `${rightHpPct}%` }}
+                />
+              </div>
+              <span className="whitespace-nowrap text-[10px] font-extrabold text-teal-300 max-[740px]:text-[8px] short:text-[8px]">
+                RAHUL
+              </span>
+            </div>
+
+            {/* Booth Status icon */}
+            <span
+              title={
+                hud.boothContested
+                  ? 'Polling Booth Contested'
+                  : hud.boothOwner === 'left'
+                    ? 'Booth Controlled by Modi (+Gold/XP)'
+                    : hud.boothOwner === 'right'
+                      ? 'Booth Controlled by Rahul'
+                      : 'Polling Booth Neutral'
+              }
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-l border-white/10 pl-2 text-[10px] font-bold max-[1024px]:gap-0.5 max-[1024px]:pl-1.5 max-[760px]:text-[8.5px] short:text-[8.5px]"
+            >
+              <Flag
+                className={`h-3 w-3 short:h-2.5 short:w-2.5 ${
+                  hud.boothOwner === 'left'
+                    ? 'text-amber-400'
+                    : hud.boothOwner === 'right'
+                      ? 'text-teal-400'
+                      : 'text-zinc-400'
+                }`}
+              />
+              <span className="font-mono-num text-zinc-200">
+                {hud.boothContested
+                  ? '!'
+                  : `${Math.round(Math.abs(hud.boothProgress) * 100)}%`}
+              </span>
+            </span>
           </div>
 
-          {/* 4 TURRET SLOTS + BASE REPAIR + ERA ULTIMATE */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/12 bg-black/45 px-2 py-1">
-              {[0, 1, 2, 3].map((slotIdx) => {
-                const unlocked = hud.slotsUnlocked[slotIdx];
-                const built = Boolean(hud.turretSlots[slotIdx]);
-                const active = hud.selectedSlot === slotIdx;
+          {/* RIGHT: Timer, Speed, Compact Icon Controls (every icon visible!) */}
+          <div
+            className={`pointer-events-auto flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1 max-[1024px]:gap-0.5 max-[1024px]:px-1.5 short:gap-0.5 short:rounded-lg short:px-1 short:py-0.5 ${eraPanelClass}`}
+          >
+            <span className="font-mono-num hidden px-1.5 text-[11px] font-semibold text-amber-100/85 min-[1024px]:inline short:px-1 short:text-[9px]">
+              {formatTime(hud.elapsed)}
+            </span>
+
+            <div
+              className="flex items-center gap-0.5 rounded-lg bg-black/50 p-0.5 short:rounded-md"
+              role="group"
+              aria-label="Speed"
+            >
+              {([1, 2, 3] as const).map((spd) => {
+                const active = hud.gameSpeed === spd;
                 return (
                   <button
-                    key={slotIdx}
+                    key={spd}
                     type="button"
-                    onClick={() => onSelectSlot(slotIdx)}
-                    className={`inline-flex cursor-pointer items-center gap-0.5 rounded-md border px-1.5 py-1 text-[11px] font-extrabold transition ${
+                    onClick={() => onSetSpeed(spd)}
+                    title={`Game speed ${spd}x [F]`}
+                    className={`font-mono-num cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-extrabold transition max-[1024px]:px-1 short:px-1 short:py-0.5 short:text-[9px] ${
                       active
-                        ? 'border-amber-300 bg-amber-400/25 text-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.35)]'
-                        : unlocked
-                          ? 'border-white/15 bg-white/8 text-stone-100 hover:bg-white/15'
-                          : 'border-dashed border-white/20 bg-white/5 text-stone-400 hover:text-stone-200'
+                        ? spd === 1
+                          ? 'bg-emerald-500 text-stone-950'
+                          : spd === 2
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-rose-500 text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    <span>T{slotIdx + 1}</span>
-                    {!unlocked && <Lock className="h-2.5 w-2.5" />}
-                    {unlocked && built && <Check className="h-2.5 w-2.5 text-emerald-400" />}
+                    {spd}x
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                onClick={onTurretAction}
-                disabled={turretBtnDisabled}
-                className={`whitespace-nowrap rounded-lg border border-white/20 bg-gradient-to-b px-2 py-1 text-[11px] font-extrabold text-white shadow-[0_2px_0_rgba(0,0,0,0.45)] transition active:translate-y-0.5 active:shadow-none ${turretBtnTone} ${
-                  turretBtnDisabled ? 'cursor-not-allowed opacity-45 shadow-none' : 'cursor-pointer'
-                }`}
-              >
-                {turretBtnLabel}
-              </button>
-
-              <button
-                type="button"
-                onClick={onTurretSell}
-                disabled={sellDisabled}
-                className={`whitespace-nowrap rounded-lg border border-white/20 bg-gradient-to-b from-rose-500 to-red-700 px-2 py-1 text-[11px] font-extrabold text-white shadow-[0_2px_0_rgba(0,0,0,0.45)] transition active:translate-y-0.5 active:shadow-none ${
-                  sellDisabled ? 'cursor-not-allowed opacity-45 shadow-none' : 'cursor-pointer'
-                }`}
-              >
-                {sellLabel}
-              </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onRepairBase}
-                disabled={!canRepair}
-                title="Repair 22% Base HP [R]"
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
-                  canRepair
-                    ? 'cursor-pointer border-emerald-300/60 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_3px_0_#064e3b] hover:-translate-y-0.5 active:translate-y-0.5'
-                    : 'cursor-not-allowed border-white/15 bg-black/45 text-stone-400 opacity-55'
-                }`}
-              >
-                <Wrench className="h-3 w-3" />
-                <span className="font-mono-num">
-                  {hud.repairCooldown > 0
-                    ? `${Math.ceil(hud.repairCooldown)}s`
-                    : `Repair (${hud.repairCost}g)`}
-                </span>
-              </button>
+            <button
+              type="button"
+              onClick={onToggleMusic}
+              title="Music [M]"
+              aria-label="Toggle music"
+              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1 ${
+                hud.musicMuted ? 'text-zinc-500' : 'text-emerald-300'
+              }`}
+            >
+              <Music className="h-3.5 w-3.5 short:h-3 short:w-3" />
+            </button>
 
-              <button
-                type="button"
-                onClick={onTriggerUltimate}
-                disabled={!ultReady}
-                title={`Press [Q] to unleash ${hud.ultName}`}
-                className={`relative flex min-w-[144px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold text-white transition duration-100 focus-visible:outline-2 focus-visible:outline-amber-300 ${
-                  ultReady
-                    ? `cursor-pointer border-amber-200/75 bg-gradient-to-r ${hud.uiTheme.ultGrad} shadow-[0_4px_0_rgba(0,0,0,0.55),0_0_18px_rgba(251,191,36,0.4)] hover:-translate-y-0.5 active:translate-y-0.5`
-                    : 'cursor-not-allowed border-white/15 bg-black/50 text-stone-300 shadow-none'
-                }`}
-              >
-                <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
-                  <svg viewBox="0 0 22 22" className="h-5 w-5 -rotate-90">
-                    <circle
-                      cx="11"
-                      cy="11"
-                      r="8.5"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.2)"
-                      strokeWidth="2.5"
-                    />
-                    <circle
-                      cx="11"
-                      cy="11"
-                      r="8.5"
-                      fill="none"
-                      stroke="#fde047"
-                      strokeWidth="2.5"
-                      strokeDasharray={radialCircumference}
-                      strokeDashoffset={radialOffset}
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="font-mono-num absolute inset-0 flex items-center justify-center text-[9px] font-bold">
-                    {ultReady ? <Zap className="h-3 w-3 text-amber-100" /> : Math.ceil(hud.ultCooldown)}
-                  </span>
-                </span>
-                <span className="font-mono-num">
-                  {ultReady ? `${hud.ultName} [Q]` : `${Math.ceil(hud.ultCooldown)}s`}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={onToggleVoice}
+              title="Character Quotes [V]"
+              aria-label="Toggle quotes"
+              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1 ${
+                hud.voiceMuted ? 'text-zinc-500' : 'text-fuchsia-300'
+              }`}
+            >
+              {hud.voiceMuted ? (
+                <MessageSquareOff className="h-3.5 w-3.5 short:h-3 short:w-3" />
+              ) : (
+                <MessageSquare className="h-3.5 w-3.5 short:h-3 short:w-3" />
+              )}
+            </button>
 
-      {/* LIVE MEME DIALOGUE BANNER */}
-      <div
-        aria-live="polite"
-        className={`pointer-events-none fixed left-1/2 top-40 z-30 -translate-x-1/2 whitespace-nowrap rounded-full border-2 bg-stone-950/92 px-4 py-1.5 text-sm font-extrabold text-amber-50 shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-all duration-200 ${memeBorderClass} ${
-          memeToast ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0'
-        }`}
-      >
-        {memeToast && (
-          <>
-            <span className={memeNameClass}>{memeCharacterLabel}:</span> “{memeToast.text}”
-          </>
-        )}
-      </div>
+            <button
+              type="button"
+              onClick={onToggleSfx}
+              title="SFX"
+              aria-label="Toggle sound effects"
+              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1 ${
+                hud.sfxMuted ? 'text-zinc-500' : 'text-cyan-300'
+              }`}
+            >
+              {hud.sfxMuted ? (
+                <VolumeX className="h-3.5 w-3.5 short:h-3 short:w-3" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 short:h-3 short:w-3" />
+              )}
+            </button>
 
-      {/* PAUSE MODAL */}
-      {hud.phase === 'PAUSED' && (
-        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-          <div className="animate-modal-pop flex flex-col items-center gap-4 rounded-2xl border-2 border-amber-400/45 bg-gradient-to-br from-stone-900 via-purple-950 to-stone-950 px-8 py-6 text-center shadow-2xl">
-            <h2 className="font-display text-2xl font-extrabold text-amber-200">Battle Paused</h2>
-            <p className="text-sm text-stone-300">
-              Catch your breath before the next wave clashes.
-            </p>
+            <button
+              type="button"
+              onClick={onOpenSoundDrawer}
+              title="Custom Audio Clips"
+              aria-label="Open custom audio clips"
+              className="cursor-pointer rounded-lg p-1.5 text-amber-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 short:h-3 short:w-3" />
+            </button>
+
             <button
               type="button"
               onClick={onTogglePause}
-              className="cursor-pointer whitespace-nowrap rounded-xl border border-amber-300/40 bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_4px_0_#064e3b] transition hover:-translate-y-0.5 active:translate-y-0.5"
+              title="Pause / Resume [P]"
+              aria-label="Pause or resume"
+              className="cursor-pointer rounded-lg p-1.5 text-amber-200 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1"
             >
-              Resume Battle
+              {hud.phase === 'PAUSED' ? (
+                <Play className="h-3.5 w-3.5 short:h-3 short:w-3" />
+              ) : (
+                <Pause className="h-3.5 w-3.5 short:h-3 short:w-3" />
+              )}
             </button>
+
+            <button
+              type="button"
+              onClick={onRestart}
+              title="Restart Match"
+              aria-label="Restart match"
+              className="cursor-pointer rounded-lg p-1.5 text-rose-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1"
+            >
+              <RotateCcw className="h-3.5 w-3.5 short:h-3 short:w-3" />
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* URGENT MINI-BOSS HP BAR (slim strip tucked cleanly right below top bar) */}
+      {showHud && hud.activeBoss && (
+        <div className="pointer-events-none fixed left-1/2 top-[56px] z-20 w-[290px] -translate-x-1/2 rounded-xl border border-rose-400/75 bg-zinc-950/92 px-3 py-1.5 shadow-[0_6px_20px_rgba(244,63,94,0.35)] sm:w-[340px] short:top-[36px] short:w-[230px] short:rounded-lg short:px-2.5 short:py-1">
+          <div className="mb-1 flex items-center justify-between text-[10px] font-extrabold text-rose-300 short:mb-0.5 short:text-[9px]">
+            <span className="truncate">BOSS · {hud.activeBoss.name}</span>
+            <span className="font-mono-num text-rose-100">
+              {hud.activeBoss.hp}/{hud.activeBoss.maxHp}
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800 short:h-1.5">
+            <div
+              className="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-150"
+              style={{
+                width: `${Math.max(0, Math.min(100, (hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100))}%`,
+              }}
+            />
           </div>
         </div>
       )}
 
-      {/* BOTTOM CAMERA & HOTKEY HINT */}
-      <div className="pointer-events-none absolute bottom-2 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-400/25 bg-stone-950/85 px-4 py-1 text-[11px] text-stone-300 lg:block">
-        Camera: <strong className="text-amber-300">A/D</strong> ·{' '}
-        <strong className="text-amber-300">←/→</strong> · Drag Canvas · Minimap
-        <span aria-hidden="true" className="mx-2 text-stone-600">
-          |
-        </span>
-        Hotkeys: <strong className="text-teal-300">1-4</strong> Units ·{' '}
-        <strong className="text-teal-300">E</strong> Evolve ·{' '}
-        <strong className="text-teal-300">R</strong> Repair ·{' '}
-        <strong className="text-teal-300">Q</strong> Ultimate ·{' '}
-        <strong className="text-teal-300">F</strong> Speed ·{' '}
-        <strong className="text-teal-300">M/V/P</strong> Audio/Pause
-      </div>
+      {/* LIVE COMIC MEME QUOTE TOAST */}
+      {showHud && (
+        <div
+          aria-live="polite"
+          className={`pointer-events-none fixed left-1/2 z-20 max-w-[92vw] -translate-x-1/2 truncate whitespace-nowrap rounded-full border-2 bg-stone-950/92 px-4 py-1 text-xs font-extrabold text-amber-50 shadow-[0_8px_22px_rgba(0,0,0,0.55)] transition-all duration-200 short:px-2.5 short:py-0.5 short:text-[10px] ${
+            hud.activeBoss ? 'top-[104px] short:top-[70px]' : 'top-[58px] short:top-[38px]'
+          } ${memeBorderClass} ${memeToast ? 'translate-y-0 opacity-100' : '-translate-y-2 opacity-0'}`}
+        >
+          {memeToast && (
+            <>
+              <span className={memeNameClass}>{memeCharacterLabel}:</span> “{memeToast.text}”
+            </>
+          )}
+        </div>
+      )}
+
+      {/* PAUSE MODAL */}
+      {hud.phase === 'PAUSED' && (
+        <div className="safe-modal-pad pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/75">
+          <div className="animate-modal-pop flex max-h-[92dvh] flex-col items-center gap-4 overflow-y-auto rounded-2xl border-2 border-zinc-500/45 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black px-8 py-6 text-center shadow-2xl short:gap-2.5 short:px-6 short:py-4">
+            <h2 className="font-display text-2xl font-extrabold text-zinc-100 short:text-xl">
+              Battle Paused
+            </h2>
+            <p className="text-sm text-zinc-400 short:text-xs">
+              Catch your breath before the next wave clashes.
+            </p>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenSoundDrawer}
+                className="cursor-pointer whitespace-nowrap rounded-xl border border-zinc-600 bg-zinc-800 px-4 py-2.5 text-sm font-bold text-zinc-100 transition hover:bg-zinc-700 short:px-3 short:py-1.5 short:text-xs"
+              >
+                Custom Audio
+              </button>
+              <button
+                type="button"
+                onClick={onTogglePause}
+                className="cursor-pointer whitespace-nowrap rounded-xl border border-amber-300/40 bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_4px_0_#064e3b] transition hover:-translate-y-0.5 active:translate-y-0.5 short:px-4 short:py-1.5 short:text-xs"
+              >
+                Resume Battle
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* UNIFIED COMPACT BOTTOM BATTLE DOCK (single row on all landscape phones/tablets/desktops!) */}
+      {showHud && (
+        <div className="safe-bottom safe-inset-x pointer-events-none fixed z-20 flex items-end justify-center gap-2 short:gap-1.5">
+          <div className="pointer-events-auto relative flex max-w-full flex-col items-center">
+            {/* Collapse Toggle Handle */}
+            <button
+              type="button"
+              onClick={() => setDockCollapsed((c) => !c)}
+              className="mb-1 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-zinc-950/90 px-2.5 py-0.5 text-[10px] font-bold text-zinc-300 transition hover:text-white short:mb-0.5 short:px-2 short:py-0 short:text-[9px]"
+            >
+              {dockCollapsed ? <ChevronUp className="h-3 w-3 short:h-2.5 short:w-2.5" /> : <ChevronDown className="h-3 w-3 short:h-2.5 short:w-2.5" />}
+              <span>{dockCollapsed ? 'Show Controls' : 'Hide'}</span>
+            </button>
+
+            {/* Collapsible Turret Management Popover Tray */}
+            {!dockCollapsed && turretsOpen && (
+              <div
+                className={`mb-1.5 flex max-w-[96vw] flex-nowrap items-center justify-center gap-1.5 overflow-x-auto rounded-xl border px-3 py-2 short:mb-1 short:gap-1 short:rounded-lg short:px-2 short:py-1 ${eraPanelClass}`}
+              >
+                {[0, 1, 2, 3].map((slotIdx) => {
+                  const unlocked = hud.slotsUnlocked[slotIdx];
+                  const built = Boolean(hud.turretSlots[slotIdx]);
+                  const active = hud.selectedSlot === slotIdx;
+                  return (
+                    <button
+                      key={slotIdx}
+                      type="button"
+                      onClick={() => onSelectSlot(slotIdx)}
+                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-extrabold transition short:px-1.5 short:py-0.5 short:text-[10px] ${
+                        active
+                          ? 'border-amber-300 bg-amber-400/20 text-amber-100'
+                          : unlocked
+                            ? 'border-white/15 bg-white/8 text-stone-200 hover:bg-white/15'
+                            : 'border-dashed border-white/20 bg-white/5 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      <span>Slot {slotIdx + 1}</span>
+                      {!unlocked && <Lock className="h-3 w-3 short:h-2.5 short:w-2.5" />}
+                      {unlocked && built && <Check className="h-3 w-3 text-emerald-400 short:h-2.5 short:w-2.5" />}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={onTurretAction}
+                  disabled={turretBtnDisabled}
+                  className={`shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-b px-3 py-1 text-[11px] font-extrabold text-white transition short:px-2 short:py-0.5 short:text-[10px] ${turretBtnTone} ${
+                    turretBtnDisabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer hover:brightness-110'
+                  }`}
+                >
+                  {turretBtnLabel}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onTurretSell}
+                  disabled={sellDisabled}
+                  className={`shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-b from-rose-500 to-red-700 px-2.5 py-1 text-[11px] font-extrabold text-white transition short:px-2 short:py-0.5 short:text-[10px] ${
+                    sellDisabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer hover:brightness-110'
+                  }`}
+                >
+                  {sellLabel}
+                </button>
+              </div>
+            )}
+
+            {/* Main Horizontal Dock (strictly single-row on landscape phones & tablets!) */}
+            {!dockCollapsed && (
+              <div
+                className={`flex max-w-full flex-nowrap items-center justify-center gap-2 rounded-2xl border px-2.5 py-2 max-[1279px]:gap-1.5 max-[1279px]:px-2 max-[1279px]:py-1.5 short:gap-1 short:rounded-xl short:px-1.5 short:py-1 ${eraPanelClass}`}
+              >
+                {/* Queue thin progress line + 4 Units */}
+                <div className="flex min-w-0 flex-col gap-1 short:gap-0.5">
+                  <div className="flex items-center gap-1.5 short:gap-1">
+                    <div className="grid grid-cols-4 gap-1.5 max-[1024px]:gap-1 short:gap-1">
+                      {hud.roster.map((unit, idx) => {
+                        const archetype = UNIT_ARCHETYPE_STYLES[idx] ?? UNIT_ARCHETYPE_STYLES[0];
+                        const star = hud.unitStars[idx] ?? 1;
+                        const upCost = getUnitUpgradeCost(unit, star);
+                        const trainDisabled = hud.gold < unit.cost || hud.queueIcons.length >= 5;
+                        const upDisabled = upCost === null || hud.gold < upCost;
+                        const role = getUnitRole(unit.class);
+                        const roleBonus = getRoleCounterLabel(role);
+                        const curMult = getStarStatMultiplier(star);
+                        const nxtMult = getStarStatMultiplier(Math.min(3, star + 1));
+
+                        return (
+                          <div key={unit.name} className="group/up relative flex flex-col gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => onQueueUnit(idx)}
+                              disabled={trainDisabled}
+                              className={`relative flex min-w-[92px] items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left text-white transition max-[1279px]:min-w-[80px] max-[1279px]:px-1.5 max-[1279px]:py-1 max-[1024px]:min-w-[68px] max-[760px]:min-w-[54px] short:min-w-[62px] short:gap-1 short:rounded-lg short:px-1 short:py-0.5 max-[760px]:short:min-w-[52px] ${archetype.card} ${
+                                trainDisabled
+                                  ? 'cursor-not-allowed opacity-45'
+                                  : 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0'
+                              }`}
+                            >
+                              <span
+                                className="shrink-0 text-lg leading-none max-[1024px]:text-base short:text-sm max-[740px]:short:text-xs"
+                                aria-hidden="true"
+                              >
+                                {unit.icon}
+                              </span>
+                              <div className="min-w-0 flex-1 leading-tight">
+                                <div className="flex items-center justify-between gap-1 short:gap-0.5">
+                                  <span className="truncate text-[11px] font-extrabold max-[1024px]:text-[10px] short:text-[9px]">
+                                    {unit.name.split(' ')[0]}
+                                  </span>
+                                  <span className="font-mono-num hidden text-[9px] text-white/60 xl:inline">
+                                    {idx + 1}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 text-[10px] short:gap-0.5 short:text-[8.5px]">
+                                  <span className="font-mono-num font-bold text-amber-300">
+                                    {unit.cost}g
+                                  </span>
+                                  <span
+                                    className={`hidden text-[9px] font-bold min-[840px]:inline short:text-[7.5px] ${archetype.accent}`}
+                                  >
+                                    {role}
+                                  </span>
+                                </div>
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => onUpgradeUnitStar(idx)}
+                              disabled={upDisabled}
+                              className={`inline-flex items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9px] font-extrabold transition short:px-1 short:py-0 short:text-[8px] ${
+                                upCost === null
+                                  ? 'cursor-default bg-amber-950/70 text-amber-200'
+                                  : upDisabled
+                                    ? 'cursor-not-allowed bg-black/45 text-zinc-500'
+                                    : 'cursor-pointer bg-amber-400 text-stone-950 hover:bg-amber-300'
+                              }`}
+                            >
+                              <Star className="h-2.5 w-2.5 shrink-0 fill-current short:h-2 short:w-2" />
+                              <span className="font-mono-num truncate">
+                                {upCost === null ? '★3' : `★${star + 1} ${upCost}g`}
+                              </span>
+                            </button>
+
+                            {/* Upward Hover Tooltip (desktop pointer only) */}
+                            <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 hidden w-44 -translate-x-1/2 rounded-xl border border-amber-400/45 bg-zinc-950/96 p-2.5 text-left text-[10px] text-zinc-200 shadow-2xl group-hover/up:block short:hidden">
+                              <div className="mb-1 flex items-center justify-between font-extrabold text-amber-300">
+                                <span>{unit.name}</span>
+                                <span>{role}</span>
+                              </div>
+                              <div className="font-mono-num flex flex-col gap-0.5">
+                                <div>
+                                  HP: {Math.round(unit.hp * curMult.hp)}
+                                  {upCost !== null && (
+                                    <span className="font-bold text-emerald-300">
+                                      {' → '}
+                                      {Math.round(unit.hp * nxtMult.hp)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div>
+                                  DMG: {Math.round(unit.dmg * curMult.dmg)}
+                                  {upCost !== null && (
+                                    <span className="font-bold text-amber-300">
+                                      {' → '}
+                                      {Math.round(unit.dmg * nxtMult.dmg)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div>Range: {unit.range}</div>
+                              </div>
+                              <div className="mt-1 border-t border-zinc-800 pt-1 text-[9px] font-bold text-teal-300">
+                                {roleBonus}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Subtle Queue Bar */}
+                  {hud.queueIcons.length > 0 && (
+                    <div className="flex items-center gap-1.5 px-1 short:px-0.5">
+                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-zinc-800">
+                        <div
+                          className="h-full bg-gradient-to-r from-emerald-400 to-amber-400"
+                          style={{ width: `${hud.queueProgressPct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center gap-0.5 text-[10px] leading-none short:text-[8.5px]">
+                        {hud.queueIcons.map((ic, i) => (
+                          <span key={i}>{ic}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Vertical Hairline Divider */}
+                <div aria-hidden="true" className="h-10 w-px shrink-0 bg-white/10 short:h-8" />
+
+                {/* Action Buttons: Turrets, Hero Drop, Repair, Ultimate */}
+                <div className="flex shrink-0 items-center gap-1.5 max-[1024px]:gap-1 short:gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTurretsOpen((o) => !o)}
+                    title="Manage Base Turrets"
+                    className={`inline-flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1.5 text-[10px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-1 short:rounded-lg short:px-1.5 short:py-1 short:text-[8.5px] ${
+                      turretsOpen
+                        ? 'border-emerald-300 bg-emerald-500/25 text-emerald-100'
+                        : 'border-white/15 bg-black/45 text-zinc-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <Shield className="h-4 w-4 text-emerald-300 short:h-3.5 short:w-3.5" />
+                    <span className="font-mono-num whitespace-nowrap">
+                      <span className="hidden min-[800px]:inline">Turret </span>
+                      {builtTurretCount}/4
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onTriggerHeroDrop}
+                    disabled={hud.heroCooldown > 0}
+                    title="Drop Modi Champion [H] (+25% Rally Aura)"
+                    className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1.5 text-[10px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-1 short:rounded-lg short:px-1.5 short:py-1 short:text-[8.5px] ${
+                      hud.heroActiveTime > 0
+                        ? 'border-amber-200 bg-amber-400 text-stone-950'
+                        : hud.heroCooldown <= 0
+                          ? 'cursor-pointer border-amber-300/70 bg-gradient-to-b from-amber-500 to-orange-700 text-white hover:brightness-110'
+                          : 'cursor-not-allowed border-white/10 bg-black/45 text-zinc-500'
+                    }`}
+                  >
+                    <Crown className="h-4 w-4 short:h-3.5 short:w-3.5" />
+                    <span className="font-mono-num whitespace-nowrap">
+                      {hud.heroActiveTime > 0 ? (
+                        `${Math.ceil(hud.heroActiveTime)}s`
+                      ) : hud.heroCooldown <= 0 ? (
+                        <>
+                          <span>Hero</span>
+                          <span className="hidden xl:inline"> [H]</span>
+                        </>
+                      ) : (
+                        `${Math.ceil(hud.heroCooldown)}s`
+                      )}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onRepairBase}
+                    disabled={!canRepair}
+                    title="Repair 22% Base HP [R]"
+                    className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1.5 text-[10px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-1 short:rounded-lg short:px-1.5 short:py-1 short:text-[8.5px] ${
+                      canRepair
+                        ? 'cursor-pointer border-emerald-300/60 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white hover:brightness-110'
+                        : 'cursor-not-allowed border-white/10 bg-black/45 text-zinc-500'
+                    }`}
+                  >
+                    <Wrench className="h-4 w-4 short:h-3.5 short:w-3.5" />
+                    <span className="font-mono-num whitespace-nowrap">
+                      {hud.repairCooldown > 0 ? (
+                        `${Math.ceil(hud.repairCooldown)}s`
+                      ) : (
+                        <>
+                          <span>{hud.repairCost}g</span>
+                          <span className="hidden xl:inline"> [R]</span>
+                        </>
+                      )}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onTriggerUltimate}
+                    disabled={!ultReady}
+                    title={`Unleash ${hud.ultName} [Q]`}
+                    className={`inline-flex min-w-[72px] flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1.5 text-[10px] font-extrabold text-white transition max-[1024px]:min-w-[50px] max-[1024px]:px-2 max-[1024px]:py-1 short:min-w-[42px] short:rounded-lg short:px-1.5 short:py-1 short:text-[8.5px] ${
+                      ultReady
+                        ? `cursor-pointer border-amber-200/75 bg-gradient-to-r ${hud.uiTheme.ultGrad} hover:brightness-110`
+                        : 'cursor-not-allowed border-white/10 bg-black/45 text-zinc-400'
+                    }`}
+                  >
+                    <span className="relative flex h-4 w-4 items-center justify-center short:h-3.5 short:w-3.5">
+                      <svg viewBox="0 0 22 22" className="h-4 w-4 -rotate-90 short:h-3.5 short:w-3.5">
+                        <circle cx="11" cy="11" r="8.5" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="2.5" />
+                        <circle
+                          cx="11"
+                          cy="11"
+                          r="8.5"
+                          fill="none"
+                          stroke="#fde047"
+                          strokeWidth="2.5"
+                          strokeDasharray={radialCircumference}
+                          strokeDashoffset={radialOffset}
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      {ultReady && <Zap className="absolute h-2.5 w-2.5 text-amber-100 short:h-2 short:w-2" />}
+                    </span>
+                    <span className="font-mono-num whitespace-nowrap">
+                      {ultReady ? (
+                        <>
+                          <span>Ult</span>
+                          <span className="hidden xl:inline"> [Q]</span>
+                        </>
+                      ) : (
+                        `${Math.ceil(hud.ultCooldown)}s`
+                      )}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* COMPACT CAMERA SWITCHER (inline on mobile/tablet so it NEVER hides or overlaps; fixed bottom-right on tall desktop!) */}
+          <div className="safe-right safe-bottom pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/15 bg-zinc-950/90 p-1 shadow-lg max-[1024px]:rounded-xl max-[1024px]:p-0.5 short:rounded-xl short:p-0.5 xl:fixed">
+            <Camera className="mx-1 h-3 w-3 shrink-0 text-amber-300 max-[740px]:mx-0.5 short:mx-0.5 short:h-2.5 short:w-2.5" aria-hidden="true" />
+            {(
+              [
+                { id: 'my_base', label: 'Base', compact: 'B' },
+                { id: 'frontline', label: 'Mid', compact: 'M' },
+                { id: 'enemy_base', label: 'Enemy', compact: 'E' },
+                { id: 'zoom_out', label: 'All', compact: 'A' },
+              ] as Array<{ id: CameraPreset; label: string; compact: string }>
+            ).map((cam) => {
+              const active = hud.cameraPreset === cam.id;
+              return (
+                <button
+                  key={cam.id}
+                  type="button"
+                  onClick={() => onSetCameraPreset(cam.id)}
+                  title={`Camera: ${cam.label}`}
+                  className={`cursor-pointer whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold transition max-[1024px]:px-1.5 max-[760px]:px-1.5 short:px-1.5 short:py-0.5 short:text-[9px] ${
+                    active ? 'bg-amber-400 text-stone-950' : 'text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <span className="hidden min-[780px]:inline">{cam.label}</span>
+                  <span className="min-[780px]:hidden">{cam.compact}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </>
   );
 };

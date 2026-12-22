@@ -1,4 +1,5 @@
 import React from 'react';
+import { SlidersHorizontal, Trophy } from 'lucide-react';
 import { DIFFICULTY_SETTINGS, formatTime } from '../game/config';
 import { Difficulty, HudSnapshot } from '../game/types';
 
@@ -6,12 +7,16 @@ interface GameOverlayModalProps {
   hud: HudSnapshot;
   onSelectDifficulty: (diff: Difficulty) => void;
   onStartPlay: () => void;
+  onOpenCampaign: () => void;
+  onOpenSoundDrawer: () => void;
 }
 
 export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
   hud,
   onSelectDifficulty,
   onStartPlay,
+  onOpenCampaign,
+  onOpenSoundDrawer,
 }) => {
   if (hud.phase !== 'TITLE_MENU' && hud.phase !== 'GAME_OVER') {
     return null;
@@ -21,26 +26,27 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
   const isVictory = hud.winner === 'left';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="animate-modal-pop w-full max-w-[580px] rounded-2xl border-2 border-amber-400/45 bg-gradient-to-br from-rose-950/95 via-purple-950/95 to-emerald-950/95 px-8 py-7 text-center shadow-[0_28px_75px_rgba(0,0,0,0.78)]">
-        <h1 className="font-display mb-2 bg-gradient-to-b from-zinc-300 via-zinc-600 to-black bg-clip-text text-3xl font-extrabold tracking-tight text-transparent drop-shadow-[0_1px_1px_rgba(255,255,255,0.25)] sm:text-4xl [text-wrap:balance]">
+    <div className="safe-modal-pad fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 short:p-2">
+      <div className="animate-modal-pop max-h-[94dvh] w-full max-w-[600px] overflow-y-auto rounded-2xl border-2 border-zinc-500/45 bg-gradient-to-b from-zinc-900/95 via-zinc-950/96 to-black/98 px-8 py-7 text-center shadow-[0_28px_75px_rgba(0,0,0,0.85)] short:max-w-[560px] short:px-5 short:py-4">
+        <h1 className="font-display mb-2 bg-gradient-to-b from-zinc-300 via-zinc-600 to-black bg-clip-text text-3xl font-extrabold tracking-tight text-transparent drop-shadow-[0_1px_1px_rgba(255,255,255,0.25)] sm:text-4xl short:mb-1 short:text-2xl [text-wrap:balance]">
           {!isGameOver ? 'Age of Elections' : isVictory ? 'Victory!' : 'Defeat!'}
         </h1>
 
         {!isGameOver ? (
-          <p className="mx-auto mb-5 max-w-lg text-sm leading-relaxed text-stone-200">
+          <p className="mx-auto mb-5 max-w-lg text-sm leading-relaxed text-zinc-300 short:mb-2.5 short:text-[11px] short:leading-snug">
             Lead <strong className="text-amber-300">Narendra Modi&apos;s</strong> fortress against{' '}
-            <strong className="text-teal-300">Rahul Gandhi&apos;s</strong> alliance and surprise{' '}
-            <strong className="text-fuchsia-300">Arvind Kejriwal</strong> raids across{' '}
-            <strong className="text-emerald-300">8 Historical-to-Space Eras</strong>.
-            <br />
-            <br />
-            Upgrade individual troop <strong className="text-yellow-300">Star Tiers</strong>, toggle{' '}
-            <strong className="text-rose-300">1x–3x Speed</strong>, fortify 4 turret mounts, repair
-            your walls, and hear expressive AI character voice acting.
+            <strong className="text-teal-300">Rahul Gandhi&apos;s</strong> alliance,{' '}
+            <strong className="text-fuchsia-300">Arvind Kejriwal</strong> raids, and escalating
+            Mini-Bosses across <strong className="text-emerald-300">8 Historical-to-Space Eras</strong>.
+            <br className="short:hidden" />
+            <br className="short:hidden" />
+            <span className="hidden short:inline"> </span>
+            Capture the mid-lane <strong className="text-amber-200">Polling Booth</strong>, trigger
+            frontline <strong className="text-yellow-300">Hero Drops [H]</strong>, exploit the
+            counter-triangle, and unlock <strong className="text-zinc-100">Campaign Skins</strong>.
           </p>
         ) : (
-          <p className="mx-auto mb-5 max-w-md text-sm leading-relaxed text-stone-200">
+          <p className="mx-auto mb-4 max-w-md text-sm leading-relaxed text-zinc-300 short:mb-2 short:text-xs short:leading-snug">
             {isVictory ? (
               <>
                 Your forces triumphed in <strong className="text-amber-300">{hud.ageName}</strong>{' '}
@@ -50,17 +56,17 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
             ) : (
               <>
                 The rival coalition overwhelmed your base in{' '}
-                <strong className="text-amber-300">{hud.ageName}</strong>. Adapt your star upgrades
-                and strike back!
+                <strong className="text-amber-300">{hud.ageName}</strong>. Adapt your counter
+                squads and strike back!
               </>
             )}
           </p>
         )}
 
         {/* DIFFICULTY SELECTOR */}
-        <div className="mb-5 flex flex-col items-center gap-2">
-          <span className="text-xs font-bold text-stone-300">Select Difficulty</span>
-          <div className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-black/50 p-1">
+        <div className="mb-4 flex flex-col items-center gap-2 short:mb-2.5 short:gap-1">
+          <span className="text-xs font-bold text-zinc-400 short:text-[10px]">Select Difficulty</span>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-zinc-700/80 bg-black/60 p-1 short:p-0.5">
             {(['normal', 'hard', 'impossible'] as const).map((diff) => {
               const active = hud.difficulty === diff;
               const style =
@@ -74,8 +80,8 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
                   key={diff}
                   type="button"
                   onClick={() => onSelectDifficulty(diff)}
-                  className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition ${
-                    active ? style : 'text-stone-300 hover:bg-white/10'
+                  className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition short:px-3 short:py-1 short:text-[11px] ${
+                    active ? style : 'text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
                   {DIFFICULTY_SETTINGS[diff].label}
@@ -83,53 +89,107 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
               );
             })}
           </div>
+          {hud.difficulty === 'impossible' && (
+            <span className="text-[11px] font-bold text-rose-400 short:text-[10px]">
+              Brutal AI · Stronger Enemy Stats &amp; Bases · Double Kejriwal Raids · Faster Bosses
+            </span>
+          )}
         </div>
 
-        {(isGameOver || hud.winsCount > 0) && (
-          <div className="mb-6 flex flex-wrap items-center justify-center gap-3 text-xs font-bold text-amber-300">
-            {isGameOver && (
-              <>
-                <span className="font-mono-num">Time: {formatTime(hud.elapsed)}</span>
-                <span aria-hidden="true" className="text-stone-500">
-                  ·
-                </span>
-                <span className="font-mono-num text-teal-300">
-                  Era Reached: {hud.stats.highestAge}/8
-                </span>
-                <span aria-hidden="true" className="text-stone-500">
-                  ·
-                </span>
-                <span className="font-mono-num text-rose-300">
-                  Defeated: {hud.stats.enemiesDefeated}
-                </span>
-                <span aria-hidden="true" className="text-stone-500">
-                  ·
-                </span>
-                <span className="font-mono-num">Gold: {hud.stats.goldEarned}g</span>
-              </>
+        {/* RICHER END-OF-MATCH SUMMARY */}
+        {isGameOver && (
+          <div className="mb-5 flex flex-col gap-2 short:mb-2.5 short:gap-1.5">
+            {hud.stats.isNewBestTime && (
+              <div className="mx-auto rounded-full border border-amber-400/50 bg-amber-950/70 px-3 py-0.5 text-[11px] font-extrabold text-amber-300 short:text-[10px]">
+                ★ New Best Time! ({formatTime(hud.elapsed)})
+              </div>
             )}
-            {hud.winsCount > 0 && (
-              <>
-                {isGameOver && (
-                  <span aria-hidden="true" className="text-stone-500">
-                    ·
-                  </span>
-                )}
-                <span className="font-mono-num text-emerald-300">
-                  Career Wins: {hud.winsCount}
-                </span>
-              </>
+            {hud.stats.newlyUnlockedLabel && (
+              <div className="mx-auto rounded-full border border-emerald-400/50 bg-emerald-950/70 px-3 py-0.5 text-[11px] font-extrabold text-emerald-300 short:text-[10px]">
+                Unlocked: {hud.stats.newlyUnlockedLabel}
+              </div>
             )}
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-800 bg-zinc-900/75 p-3 text-left text-xs sm:grid-cols-3 short:grid-cols-3 short:gap-1.5 short:p-2 short:text-[11px]">
+              <div>
+                <div className="text-[10px] text-zinc-400 short:text-[9px]">Match Time</div>
+                <div className="font-mono-num font-extrabold text-zinc-100">
+                  {formatTime(hud.elapsed)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-400 short:text-[9px]">Era Reached</div>
+                <div className="font-mono-num font-extrabold text-teal-300">
+                  {hud.stats.highestAge}/8
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-400 short:text-[9px]">Top Unit (DMG)</div>
+                <div className="truncate font-extrabold text-amber-300">
+                  {hud.stats.topUnitName}
+                  {hud.stats.topUnitDamage > 0 && (
+                    <span className="font-mono-num text-[10px] text-zinc-400 short:text-[9px]">
+                      {' '}
+                      ({hud.stats.topUnitDamage})
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-400 short:text-[9px]">Ultimate Kills</div>
+                <div className="font-mono-num font-extrabold text-fuchsia-300">
+                  {hud.stats.ultKills}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-400 short:text-[9px]">Bosses Defeated</div>
+                <div className="font-mono-num font-extrabold text-rose-300">
+                  {hud.stats.bossesDefeated}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-zinc-400 short:text-[9px]">Booth Control</div>
+                <div className="font-mono-num font-extrabold text-emerald-300">
+                  {formatTime(hud.stats.boothControlSec)}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={onStartPlay}
-          className="cursor-pointer whitespace-nowrap rounded-xl border border-zinc-400/40 bg-gradient-to-b from-zinc-300 via-zinc-600 to-black px-8 py-3.5 text-base font-extrabold text-zinc-100 shadow-[0_5px_0_#09090b,0_12px_28px_rgba(0,0,0,0.65)] transition duration-150 hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-zinc-300"
-        >
-          {isGameOver ? 'Play Again' : 'Start Battle'}
-        </button>
+        {!isGameOver && hud.winsCount > 0 && (
+          <div className="mb-4 text-xs font-bold text-emerald-300 short:mb-2 short:text-[11px]">
+            <span className="font-mono-num">Career Wins: {hud.winsCount}</span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={onStartPlay}
+            className="cursor-pointer whitespace-nowrap rounded-xl border border-zinc-400/40 bg-gradient-to-b from-zinc-300 via-zinc-600 to-black px-8 py-3.5 text-base font-extrabold text-zinc-100 shadow-[0_5px_0_#09090b,0_12px_28px_rgba(0,0,0,0.65)] transition duration-150 hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-zinc-300 short:px-6 short:py-2 short:text-sm"
+          >
+            {isGameOver ? 'Play Again' : 'Start Battle'}
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 short:mt-2.5">
+          <button
+            type="button"
+            onClick={onOpenCampaign}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900/90 px-3.5 py-2 text-xs font-bold text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 short:px-3 short:py-1.5 short:text-[11px]"
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-400" />
+            <span>Campaign &amp; Skins</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSoundDrawer}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900/90 px-3.5 py-2 text-xs font-bold text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 short:px-3 short:py-1.5 short:text-[11px]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-300" />
+            <span>Custom Audio</span>
+          </button>
+        </div>
       </div>
     </div>
   );

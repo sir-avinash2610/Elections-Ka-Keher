@@ -1,5 +1,5 @@
-import { MEME_LINES } from './config';
-import { CharacterId } from './types';
+import { CharacterId, CustomAudioSlot } from './types';
+import { loadAllCustomClips } from './customAudio';
 
 interface ChordBar {
   bass: number;
@@ -22,7 +22,6 @@ export class AudioEngine {
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private stepIndex = 0;
   private combatIntensity = 0;
-  private voiceDuckTimer = 0;
   private isPlayingMusic = false;
   private isGamePausedFn: () => boolean;
   private onMemeVisual: (character: CharacterId, text: string) => void;
@@ -30,10 +29,15 @@ export class AudioEngine {
   private lastVoiceTime = 0;
   private availableVoices: SpeechSynthesisVoice[] = [];
 
-  // Gemini TTS WAV cache + inflight deduplication
-  private ttsAudioCache = new Map<string, string>();
-  private ttsPending = new Map<string, Promise<string | null>>();
-  private activeVoiceEl: HTMLAudioElement | null = null;
+  // Preloaded trimmed two-chant "Modi! Modi!" death sound effect (Blue team deaths)
+  private modiDeathAudio: HTMLAudioElement | null = null;
+  private modiDeathLoadFailed = false;
+  private activeDeathAudios = new Set<HTMLAudioElement>();
+
+  // Custom user-uploaded clips persisted in IndexedDB
+  private customClipUrls: Partial<Record<CustomAudioSlot, string>> = {};
+  private customClipAudios: Partial<Record<CustomAudioSlot, HTMLAudioElement>> = {};
+  private previewAudio: HTMLAudioElement | null = null;
 
   private readonly chords: ChordBar[] = [
     { bass: 73.42, pad: [220.0, 261.63, 329.63], arp: [293.66, 349.23, 440.0, 523.25] },
@@ -59,6 +63,84 @@ export class AudioEngine {
       };
       loadVoices();
       window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      try {
+        const deathAudio = new Audio('modi_death.mp3');
+        deathAudio.preload = 'auto';
+        deathAudio.addEventListener('error', () => {
+          this.modiDeathLoadFailed = true;
+        });
+        deathAudio.addEventListener('canplaythrough', () => {
+          this.modiDeathLoadFailed = false;
+        });
+        deathAudio.load();
+        this.modiDeathAudio = deathAudio;
+      } catch {
+        this.modiDeathLoadFailed = true;
+      }
+      void this.reloadCustomClips();
+    }
+  }
+
+  public async reloadCustomClips(): Promise<void> {
+    try {
+      const clips = await loadAllCustomClips();
+      for (const slot of ['evolve', 'ultimate', 'kejriwal', 'victory'] as CustomAudioSlot[]) {
+        const oldUrl = this.customClipUrls[slot];
+        if (oldUrl) {
+          URL.revokeObjectURL(oldUrl);
+          delete this.customClipUrls[slot];
+        }
+        delete this.customClipAudios[slot];
+
+        const record = clips[slot];
+        if (record && record.blob) {
+          const url = URL.createObjectURL(record.blob);
+          this.customClipUrls[slot] = url;
+          const audio = new Audio(url);
+          audio.preload = 'auto';
+          audio.volume = 0.42;
+          this.customClipAudios[slot] = audio;
+        }
+      }
+    } catch {
+      // Ignore IndexedDB unavailability
+    }
+  }
+
+  public playCustomClip(slot: CustomAudioSlot): boolean {
+    if (this.sfxMuted) return false;
+    const base = this.customClipAudios[slot];
+    if (!base) return false;
+    try {
+      const el = base.cloneNode(true) as HTMLAudioElement;
+      el.volume = 0.42;
+      el.currentTime = 0;
+      void el.play().catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public previewCustomClip(blob: Blob): void {
+    try {
+      if (this.previewAudio) {
+        this.previewAudio.pause();
+        const oldSrc = this.previewAudio.src;
+        if (oldSrc.startsWith('blob:')) URL.revokeObjectURL(oldSrc);
+        this.previewAudio = null;
+      }
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.volume = 0.42;
+      audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
+      this.previewAudio = audio;
+      void audio.play().catch(() => {});
+    } catch {
+      // Ignore playback error
     }
   }
 
@@ -124,60 +206,15 @@ export class AudioEngine {
   }
 
   public prewarmVoices(): void {
-    const samples: Array<{ c: CharacterId; t: string }> = [
-      { c: 'modi', t: MEME_LINES.modi.start[0] },
-      { c: 'modi', t: MEME_LINES.modi.evolve[0] },
-      { c: 'rahul', t: MEME_LINES.rahul.evolve[0] },
-      { c: 'kejriwal', t: MEME_LINES.kejriwal[0] },
-    ];
-    for (const s of samples) {
-      void this.fetchGeminiTts(s.c, s.t);
-    }
-  }
-
-  private async fetchGeminiTts(character: CharacterId, text: string): Promise<string | null> {
-    const key = `${character}:${text}`;
-    const existing = this.ttsAudioCache.get(key);
-    if (existing) return existing;
-
-    const pending = this.ttsPending.get(key);
-    if (pending) return pending;
-
-    const promise = (async () => {
-      try {
-        const res = await fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ character, text }),
-        });
-        if (!res.ok) return null;
-        const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
-        if (!data.audioBase64) return null;
-
-        const mime = data.mimeType || 'audio/wav';
-        const dataUrl = `data:${mime};base64,${data.audioBase64}`;
-        this.ttsAudioCache.set(key, dataUrl);
-        return dataUrl;
-      } catch {
-        return null;
-      } finally {
-        this.ttsPending.delete(key);
-      }
-    })();
-
-    this.ttsPending.set(key, promise);
-    return promise;
+    // AI voices disabled; dialogues render as text bubbles + SFX only.
   }
 
   public stopActiveVoice(): void {
-    if (this.activeVoiceEl) {
-      this.activeVoiceEl.pause();
-      this.activeVoiceEl.currentTime = 0;
-      this.activeVoiceEl = null;
+    for (const el of this.activeDeathAudios) {
+      el.pause();
+      el.currentTime = 0;
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    this.activeDeathAudios.clear();
   }
 
   public dispose(): void {
@@ -187,21 +224,26 @@ export class AudioEngine {
     }
     this.isPlayingMusic = false;
     this.stopActiveVoice();
+    if (this.previewAudio) {
+      this.previewAudio.pause();
+      this.previewAudio = null;
+    }
+    for (const url of Object.values(this.customClipUrls)) {
+      if (url) URL.revokeObjectURL(url);
+    }
+    this.customClipUrls = {};
+    this.customClipAudios = {};
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
     }
   }
 
-  public updateMusicState(paused: boolean, combatLevel: number, dt: number): void {
+  public updateMusicState(paused: boolean, combatLevel: number, _dt: number): void {
     this.combatIntensity += (combatLevel - this.combatIntensity) * 0.15;
-    if (this.voiceDuckTimer > 0) {
-      this.voiceDuckTimer = Math.max(0, this.voiceDuckTimer - dt);
-    }
     if (!this.ctx || !this.musicBus || !this.musicFilter) return;
 
-    const duckFactor = this.voiceDuckTimer > 0 ? 0.35 : 1.0;
-    const targetVol = this.musicMuted || paused ? 0.0001 : 0.4 * duckFactor;
+    const targetVol = this.musicMuted || paused ? 0.0001 : 0.4;
     this.musicBus.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.22);
 
     const targetCutoff = 1120 + this.combatIntensity * 960;
@@ -327,84 +369,18 @@ export class AudioEngine {
     src.stop(when + 0.08);
   }
 
-  private playWebSpeechFallback(character: CharacterId, text: string, priority: boolean): void {
-    if (this.voiceMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      if (priority) window.speechSynthesis.cancel();
-      else if (window.speechSynthesis.speaking) return;
-
-      const utter = new SpeechSynthesisUtterance(text);
-      const preferred =
-        this.availableVoices.find((v) => /en[-_]IN|hi[-_]IN/i.test(v.lang)) ||
-        this.availableVoices.find((v) => /en/i.test(v.lang));
-      if (preferred) utter.voice = preferred;
-
-      if (character === 'modi') {
-        utter.pitch = 0.8;
-        utter.rate = 0.92;
-      } else if (character === 'rahul') {
-        utter.pitch = 1.08;
-        utter.rate = 1.06;
-      } else {
-        utter.pitch = 1.2;
-        utter.rate = 1.14;
-      }
-      utter.volume = 0.95;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Ignore browser speech errors
-    }
-  }
-
   public speakMeme(character: CharacterId, text: string, priority = false): void {
     const nowMs = performance.now();
     if (!priority && nowMs - this.lastVoiceTime < 2800) return;
     this.lastVoiceTime = nowMs;
-    this.voiceDuckTimer = 2.6;
-
-    this.onMemeVisual(character, text);
 
     if (this.voiceMuted) return;
+    this.onMemeVisual(character, text);
 
-    const key = `${character}:${text}`;
-    const cachedUrl = this.ttsAudioCache.get(key);
-
-    if (cachedUrl) {
-      this.playWavAudioUrl(cachedUrl, priority, character, text);
-      return;
-    }
-
-    // Fetch Gemini TTS asynchronously; if priority and not cached yet, play once ready (or fallback if failed)
-    void this.fetchGeminiTts(character, text).then((url) => {
-      if (this.voiceMuted) return;
-      if (url) {
-        this.playWavAudioUrl(url, priority, character, text);
-      } else {
-        this.playWebSpeechFallback(character, text, priority);
-      }
-    });
-  }
-
-  private playWavAudioUrl(
-    url: string,
-    priority: boolean,
-    character: CharacterId,
-    text: string
-  ): void {
-    try {
-      if (this.activeVoiceEl && !this.activeVoiceEl.paused) {
-        if (!priority) return;
-        this.activeVoiceEl.pause();
-      }
-      const el = new Audio(url);
-      el.volume = 0.96;
-      this.activeVoiceEl = el;
-      this.voiceDuckTimer = 2.8;
-      void el.play().catch(() => {
-        this.playWebSpeechFallback(character, text, priority);
-      });
-    } catch {
-      this.playWebSpeechFallback(character, text, priority);
+    // Subtle arcade pop SFX instead of AI-generated voices
+    if (priority) {
+      const pitch = character === 'modi' ? 520 : character === 'rahul' ? 620 : 700;
+      this.playSfxTone(pitch, 'sine', 0.08, 0.03, pitch * 1.18, 2600);
     }
   }
 
@@ -473,5 +449,92 @@ export class AudioEngine {
 
   public explosion(): void {
     this.playSfxTone(115, 'sawtooth', 0.28, 0.08, 35, 650);
+  }
+
+  public heroDrop(): void {
+    this.playSfxTone(140, 'triangle', 0.36, 0.12, 48, 900);
+    setTimeout(() => this.playSfxTone(523.25, 'triangle', 0.18, 0.08, 659.25, 2400), 60);
+    setTimeout(() => this.playSfxTone(783.99, 'sine', 0.28, 0.08, null, 2800), 140);
+  }
+
+  public bossHorn(): void {
+    this.playSfxTone(98, 'sawtooth', 0.55, 0.1, 82.4, 520);
+    setTimeout(() => this.playSfxTone(130.8, 'sawtooth', 0.65, 0.09, 110, 620), 220);
+  }
+
+  public boothCapture(): void {
+    this.playSfxTone(587.33, 'triangle', 0.12, 0.075, null, 2800);
+    setTimeout(() => this.playSfxTone(880, 'triangle', 0.2, 0.08, null, 3000), 90);
+  }
+
+  public jackpot(): void {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      setTimeout(() => this.playSfxTone(f, 'sine', 0.18, 0.08, null, 3600), i * 65);
+    });
+  }
+
+  private playModiDeathSpeechFallback(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const utter = new SpeechSynthesisUtterance('Modi Modi');
+      const preferred =
+        this.availableVoices.find((v) => /en[-_]IN|hi[-_]IN/i.test(v.lang)) ||
+        this.availableVoices.find((v) => /en/i.test(v.lang));
+      if (preferred) utter.voice = preferred;
+      utter.pitch = 1.8;
+      utter.rate = 1.2;
+      utter.volume = 0.9;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Ignore browser speech errors
+    }
+  }
+
+  public playModiDeath(): void {
+    if (this.sfxMuted) return;
+
+    if (!this.modiDeathAudio || this.modiDeathLoadFailed) {
+      this.playModiDeathSpeechFallback();
+      return;
+    }
+
+    try {
+      // Cap overlapping nodes so massive AoE wipes stay punchy without distorting
+      if (this.activeDeathAudios.size >= 6) {
+        const oldest = this.activeDeathAudios.values().next().value;
+        if (oldest) {
+          oldest.pause();
+          this.activeDeathAudios.delete(oldest);
+        }
+      }
+
+      const clone = this.modiDeathAudio.cloneNode(true) as HTMLAudioElement;
+      clone.volume = 0.42;
+      clone.currentTime = 0;
+
+      const cleanup = () => {
+        this.activeDeathAudios.delete(clone);
+      };
+      clone.addEventListener('ended', cleanup, { once: true });
+      clone.addEventListener('error', () => {
+        cleanup();
+        this.playModiDeathSpeechFallback();
+      }, { once: true });
+
+      this.activeDeathAudios.add(clone);
+      const playPromise = clone.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err: unknown) => {
+          cleanup();
+          const name = (err as { name?: string })?.name;
+          if (name === 'NotSupportedError' || name === 'NetworkError') {
+            this.modiDeathLoadFailed = true;
+          }
+          this.playModiDeathSpeechFallback();
+        });
+      }
+    } catch {
+      this.playModiDeathSpeechFallback();
+    }
   }
 }

@@ -1,6 +1,12 @@
 export type Side = 'left' | 'right';
 export type CharacterId = 'modi' | 'rahul' | 'kejriwal';
 export type UnitClass = 'melee' | 'ranged' | 'heavy' | 'siege' | 'special';
+export type UnitRole = 'MELEE' | 'RANGED' | 'TANK' | 'SIEGE';
+export type BossType = 'rath' | 'media_mech';
+export type CameraPreset = 'manual' | 'my_base' | 'frontline' | 'enemy_base' | 'zoom_out';
+export type CustomAudioSlot = 'evolve' | 'ultimate' | 'kejriwal' | 'victory';
+export type BannerId = 'default' | 'lotus' | 'imperial' | 'champion';
+export type PaletteId = 'default' | 'emerald_gold' | 'royal_amethyst' | 'obsidian_elite';
 export type ProjectileType =
   | 'paper'
   | 'tea'
@@ -18,6 +24,29 @@ export type ProjectileType =
 export type Difficulty = 'normal' | 'hard' | 'impossible';
 export type GameSpeed = 1 | 2 | 3;
 export type WeatherType = 'dust' | 'embers' | 'breeze' | 'rain' | 'neon' | 'starlight';
+
+export type BaseArchStyle =
+  | 'fort'
+  | 'castle'
+  | 'mansion'
+  | 'citadel'
+  | 'studio'
+  | 'smart_fort'
+  | 'orbital_base'
+  | 'star_castle';
+
+export type SkyUltType =
+  | 'volcano'
+  | 'firestorm'
+  | 'lightning'
+  | 'air_missiles'
+  | 'drone_lasers'
+  | 'orbital_railgun'
+  | 'drop_pods'
+  | 'alien_invasion';
+
+export type RunStyle = 'sprint' | 'march' | 'stomp' | 'wheel' | 'hover' | 'glide';
+export type AttackStyle = 'smash' | 'cleave' | 'jab' | 'flurry' | 'bow' | 'sling' | 'rifle' | 'cannon' | 'beam';
 
 export interface EraUiTheme {
   materialLabel: string;
@@ -75,6 +104,8 @@ export interface AgeConfig {
   skyBot: string;
   groundColor: string;
   weather: WeatherType;
+  baseArch: BaseArchStyle;
+  ultType: SkyUltType;
   ultName: string;
   ultColor: string;
   uiTheme: EraUiTheme;
@@ -104,12 +135,16 @@ export interface FactionState {
   queueTimer: number;
   ultCooldown: number;
   ultMaxCooldown: number;
+  heroCooldown: number;
+  heroMaxCooldown: number;
   repairCooldown: number;
   repairMaxCooldown: number;
   leaderCheer: number;
   goldDripAccum: number;
   aiDecisionTimer?: number;
   kejriwalTimer?: number;
+  bossTimer?: number;
+  bossCount?: number;
 }
 
 export interface UnitEntity {
@@ -119,9 +154,17 @@ export interface UnitEntity {
   x: number;
   y: number;
   def: UnitDef;
+  role: UnitRole;
   age: number;
   starLevel: number;
   isSpecial: boolean;
+  isHero?: boolean;
+  heroId?: CharacterId;
+  heroTimer?: number;
+  heroMaxTimer?: number;
+  auraRadius?: number;
+  isBoss?: boolean;
+  bossType?: BossType;
   hp: number;
   maxHp: number;
   dmg: number;
@@ -132,11 +175,40 @@ export interface UnitEntity {
   attackAnim: number;
   hitFlash: number;
   blinkTimer: number;
+  buffed?: boolean;
   _deadProcessed?: boolean;
 }
 
-export interface Projectile {
+export interface PollingBoothState {
+  x: number;
+  radius: number;
+  owner: Side | null;
+  progress: number; // -1 = right, 0 = neutral, +1 = left
+  contested: boolean;
+  dripTimer: number;
+  leftControlSec: number;
+}
+
+export interface DeathTumble {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rotZ: number;
+  vRot: number;
   side: Side;
+  color: string;
+  size: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface Projectile {
+  id: number;
+  side: Side;
+  sourceRole: UnitRole | 'TURRET';
+  sourceUnitName: string;
   x: number;
   y: number;
   vx: number;
@@ -199,8 +271,28 @@ export interface FloatText {
   maxLife: number;
 }
 
+export interface SkyHazardEntity {
+  id: number;
+  side: Side;
+  ultType: SkyUltType;
+  age: number;
+  startX: number;
+  targetX: number;
+  targetZ: number;
+  startY: number;
+  delay: number;
+  duration: number;
+  elapsed: number;
+  dmg: number;
+  radius: number;
+  color: string;
+  impacted: boolean;
+}
+
 export interface UltEffect {
   side: Side;
+  ultType: SkyUltType;
+  age: number;
   color: string;
   timer: number;
   duration: number;
@@ -215,27 +307,89 @@ export interface SpeechBubble {
   maxLife: number;
 }
 
+export interface ProjectedLabel {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  size: number;
+  opacity: number;
+  isBubble?: boolean;
+}
+
+export interface BannerSkinDef {
+  id: BannerId;
+  name: string;
+  unlockDiff: Difficulty | null;
+  primary: number;
+  secondary: number;
+  emblem: string;
+  swatch: string;
+}
+
+export interface TroopPaletteDef {
+  id: PaletteId;
+  name: string;
+  unlockDiff: Difficulty | null;
+  primary: number;
+  secondary: number;
+  accent: number;
+  dark: number;
+  swatch: string;
+}
+
+export interface CampaignProgress {
+  winsByDiff: Record<Difficulty, number>;
+  bestTimes: Record<Difficulty, number | null>;
+  unlockedBanners: BannerId[];
+  unlockedPalettes: PaletteId[];
+  equippedBanner: BannerId;
+  equippedPalette: PaletteId;
+}
+
 export interface MatchStats {
   unitsSpawned: number;
   enemiesDefeated: number;
   goldEarned: number;
   highestAge: number;
+  ultKills: number;
+  bossesDefeated: number;
+  boothControlSec: number;
+  topUnitName: string;
+  topUnitDamage: number;
+  isNewBestTime: boolean;
+  newlyUnlockedLabel: string | null;
+}
+
+export interface ActiveBossHud {
+  name: string;
+  bossType: BossType;
+  hp: number;
+  maxHp: number;
 }
 
 export interface GameWorldState {
   running: boolean;
   paused: boolean;
+  collapsing: boolean;
+  collapseSide: Side | null;
+  collapseTimer: number;
+  collapseDuration: number;
   over: boolean;
   winner: Side | null;
   difficulty: Difficulty;
   gameSpeed: GameSpeed;
+  cameraPreset: CameraPreset;
   elapsed: number;
   cameraX: number;
   screenShake: number;
   selectedSlot: number;
   left: FactionState;
   right: FactionState;
+  booth: PollingBoothState;
   units: UnitEntity[];
+  deathTumbles: DeathTumble[];
   projectiles: Projectile[];
   particles: Particle[];
   weatherParticles: WeatherParticle[];
@@ -243,8 +397,13 @@ export interface GameWorldState {
   shockwaves: Shockwave[];
   floatTexts: FloatText[];
   ultEffects: UltEffect[];
+  skyHazards: SkyHazardEntity[];
   speechBubbles: SpeechBubble[];
   stats: MatchStats;
+  damageByUnit: Record<string, number>;
+  killsByUnit: Record<string, number>;
+  equippedBanner: BannerId;
+  equippedPalette: PaletteId;
 }
 
 export interface MemeToast {
@@ -254,10 +413,11 @@ export interface MemeToast {
 }
 
 export interface HudSnapshot {
-  phase: 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+  phase: 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'COLLAPSING' | 'GAME_OVER';
   winner: Side | null;
   difficulty: Difficulty;
   gameSpeed: GameSpeed;
+  cameraPreset: CameraPreset;
   elapsed: number;
   gold: number;
   xp: number;
@@ -280,11 +440,20 @@ export interface HudSnapshot {
   currentAgeTurret: TurretDef;
   ultCooldown: number;
   ultMaxCooldown: number;
+  heroCooldown: number;
+  heroMaxCooldown: number;
+  heroActiveTime: number;
+  heroActiveMax: number;
+  boothOwner: Side | null;
+  boothProgress: number;
+  boothContested: boolean;
+  activeBoss: ActiveBossHud | null;
   repairCost: number;
   repairCooldown: number;
   repairMaxCooldown: number;
   stats: MatchStats;
   winsCount: number;
+  campaign: CampaignProgress;
   musicMuted: boolean;
   voiceMuted: boolean;
   sfxMuted: boolean;

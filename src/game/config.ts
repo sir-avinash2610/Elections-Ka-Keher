@@ -4,20 +4,81 @@ export const WORLD_WIDTH = 2400;
 export const LEFT_BASE_X = 64;
 export const BASE_WIDTH = 166;
 export const RIGHT_BASE_X = WORLD_WIDTH - 64 - BASE_WIDTH;
+export const POLLING_BOOTH_X = WORLD_WIDTH / 2;
+export const POLLING_BOOTH_RADIUS = 155;
+
+export const HERO_DROP_COOLDOWN = 45;
+export const HERO_ACTIVE_DURATION = 18;
+export const HERO_AURA_RADIUS = 175;
+export const COLLAPSE_DURATION = 2.5;
 
 export const SLOT_UNLOCK_COSTS: [number, number, number, number] = [0, 150, 340, 620];
 
-export const DIFFICULTY_SETTINGS: Record<
-  Difficulty,
-  { label: string; aiResourceMult: number; aiThinkRate: number; kejriwalIntervalBonus: number }
-> = {
-  normal: { label: 'Normal', aiResourceMult: 1.0, aiThinkRate: 1.0, kejriwalIntervalBonus: 0 },
-  hard: { label: 'Hard', aiResourceMult: 1.28, aiThinkRate: 0.82, kejriwalIntervalBonus: -3 },
+export interface DifficultyConfig {
+  label: string;
+  aiResourceMult: number;
+  aiStatMult: number;
+  aiBaseHpMult: number;
+  playerBountyMult: number;
+  aiThinkRate: number;
+  aiMaxQueue: number;
+  aiHeroCooldownMult: number;
+  aiUltCooldownMult: number;
+  aiStartGoldBonus: number;
+  aiStartXpBonus: number;
+  aiUpgradeChance: number;
+  kejriwalIntervalBonus: number;
+  bossIntervalBonus: number;
+}
+
+export const DIFFICULTY_SETTINGS: Record<Difficulty, DifficultyConfig> = {
+  normal: {
+    label: 'Normal',
+    aiResourceMult: 1.0,
+    aiStatMult: 1.0,
+    aiBaseHpMult: 1.0,
+    playerBountyMult: 1.0,
+    aiThinkRate: 1.0,
+    aiMaxQueue: 3,
+    aiHeroCooldownMult: 1.0,
+    aiUltCooldownMult: 1.0,
+    aiStartGoldBonus: 0,
+    aiStartXpBonus: 0,
+    aiUpgradeChance: 0.25,
+    kejriwalIntervalBonus: 0,
+    bossIntervalBonus: 0,
+  },
+  hard: {
+    label: 'Hard',
+    aiResourceMult: 1.32,
+    aiStatMult: 1.14,
+    aiBaseHpMult: 1.18,
+    playerBountyMult: 0.92,
+    aiThinkRate: 0.72,
+    aiMaxQueue: 4,
+    aiHeroCooldownMult: 0.82,
+    aiUltCooldownMult: 0.85,
+    aiStartGoldBonus: 120,
+    aiStartXpBonus: 90,
+    aiUpgradeChance: 0.48,
+    kejriwalIntervalBonus: -4,
+    bossIntervalBonus: -8,
+  },
   impossible: {
     label: 'Impossible',
-    aiResourceMult: 1.62,
-    aiThinkRate: 0.65,
-    kejriwalIntervalBonus: -6,
+    aiResourceMult: 2.25,
+    aiStatMult: 1.45,
+    aiBaseHpMult: 1.65,
+    playerBountyMult: 0.68,
+    aiThinkRate: 0.34,
+    aiMaxQueue: 5,
+    aiHeroCooldownMult: 0.52,
+    aiUltCooldownMult: 0.58,
+    aiStartGoldBonus: 380,
+    aiStartXpBonus: 260,
+    aiUpgradeChance: 0.82,
+    kejriwalIntervalBonus: -11,
+    bossIntervalBonus: -20,
   },
 };
 
@@ -48,7 +109,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#fde68a',
     groundColor: '#3f6212',
     weather: 'dust',
-    ultName: 'Meteor Volley',
+    baseArch: 'fort',
+    ultType: 'volcano',
+    ultName: 'Volcanic Meteors',
     ultColor: '#f59e0b',
     uiTheme: {
       materialLabel: 'Carved Sandstone & Brass',
@@ -202,7 +265,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#fef08a',
     groundColor: '#15803d',
     weather: 'embers',
-    ultName: 'Festival Barrage',
+    baseArch: 'castle',
+    ultType: 'firestorm',
+    ultName: 'Ember Fire-Storm',
     ultColor: '#10b981',
     uiTheme: {
       materialLabel: 'Bazaar Jade & Lacquer',
@@ -361,7 +426,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#fef3c7',
     groundColor: '#166534',
     weather: 'breeze',
-    ultName: 'Grassroots Surge',
+    baseArch: 'mansion',
+    ultType: 'lightning',
+    ultName: 'Lightning Storm',
     ultColor: '#14b8a6',
     uiTheme: {
       materialLabel: 'Peacock Teal & Gold',
@@ -518,7 +585,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#fbbf24',
     groundColor: '#14532d',
     weather: 'embers',
-    ultName: 'Mega Rally Storm',
+    baseArch: 'citadel',
+    ultType: 'air_missiles',
+    ultName: 'Air Missile Barrage',
     ultColor: '#f43f5e',
     uiTheme: {
       materialLabel: 'Crimson Garnet & Gold',
@@ -674,7 +743,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#f472b6',
     groundColor: '#1e1b4b',
     weather: 'rain',
-    ultName: 'Prime-Time Blitz',
+    baseArch: 'studio',
+    ultType: 'drone_lasers',
+    ultName: 'Drone Laser Strike',
     ultColor: '#e879f9',
     uiTheme: {
       materialLabel: 'Royal Amethyst & Studio Chrome',
@@ -832,7 +903,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#22d3ee',
     groundColor: '#0f172a',
     weather: 'neon',
-    ultName: 'Digital Lotus Wave',
+    baseArch: 'smart_fort',
+    ultType: 'orbital_railgun',
+    ultName: 'Orbital Railgun',
     ultColor: '#22d3ee',
     uiTheme: {
       materialLabel: 'Cyber Cyan & Jade Alloy',
@@ -987,7 +1060,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#818cf8',
     groundColor: '#1e1b4b',
     weather: 'starlight',
-    ultName: 'Orbital Drop Strike',
+    baseArch: 'orbital_base',
+    ultType: 'drop_pods',
+    ultName: 'Drop-Pod Assault',
     ultColor: '#a78bfa',
     uiTheme: {
       materialLabel: 'Stratospheric Indigo & Gold',
@@ -1145,7 +1220,9 @@ export const AGES: AgeConfig[] = [
     skyBot: '#f59e0b',
     groundColor: '#111827',
     weather: 'starlight',
-    ultName: 'Supernova Eclipse',
+    baseArch: 'star_castle',
+    ultType: 'alien_invasion',
+    ultName: 'Alien Invasion',
     ultColor: '#fbbf24',
     uiTheme: {
       materialLabel: 'Prismatic Nebula & Gold',
@@ -1296,35 +1373,110 @@ export const KEJRIWAL_BASE_STATS: UnitDef = {
   class: 'special',
   icon: '🧹',
   cost: 0,
-  hp: 215,
-  dmg: 28,
-  speed: 110,
+  hp: 245,
+  dmg: 30,
+  speed: 112,
   range: 155,
   rate: 1.45,
   trainTime: 0,
-  size: 1.1,
+  size: 1.26,
   style: 'kejriwal',
   proj: 'scroll',
 };
 
+export const MODI_HERO_DEF: UnitDef = {
+  name: 'Modi Champion',
+  class: 'heavy',
+  icon: '🦁',
+  cost: 0,
+  hp: 1050,
+  dmg: 68,
+  speed: 96,
+  range: 72,
+  rate: 1.35,
+  trainTime: 0,
+  size: 1.38,
+  style: 'modi',
+};
+
+export const RAHUL_HERO_DEF: UnitDef = {
+  name: 'Rahul Champion',
+  class: 'heavy',
+  icon: '🔥',
+  cost: 0,
+  hp: 1050,
+  dmg: 68,
+  speed: 96,
+  range: 72,
+  rate: 1.35,
+  trainTime: 0,
+  size: 1.38,
+  style: 'rahul',
+};
+
+export const ARMORED_RATH_DEF: UnitDef = {
+  name: 'Giant Armored Rath',
+  class: 'siege',
+  icon: '🛕',
+  cost: 0,
+  hp: 1350,
+  dmg: 62,
+  speed: 44,
+  range: 92,
+  rate: 0.72,
+  trainTime: 0,
+  size: 1.72,
+  style: 'rath',
+  splash: 85,
+  baseBonus: 1.5,
+};
+
+export const MEDIA_MECH_DEF: UnitDef = {
+  name: 'Media Broadcast Mech',
+  class: 'ranged',
+  icon: '📡',
+  cost: 0,
+  hp: 1120,
+  dmg: 54,
+  speed: 52,
+  range: 310,
+  rate: 0.9,
+  trainTime: 0,
+  size: 1.66,
+  style: 'media_mech',
+  proj: 'sonic',
+  splash: 75,
+  baseBonus: 1.25,
+};
+
 export const MEME_LINES = {
   modi: {
-    start: ['Mitron! Aaj hoga asli muqabla!', 'Wah! Kya scene hai!'],
-    evolve: ['Wah! Kya scene hai! Naya Era shuru!', 'Sabka saath, sabka vikas!'],
-    turret: ['Ekdum mast suraksha!', 'Ab aayega maza, turret ready!'],
-    ult: ['Bhaiyon aur behno, super strike!', 'Wah! Kya scene hai!'],
+    start: [
+      'Mitron! Aaj hoga asli muqabla!',
+      'Wah! Kya scene hai!',
+      'Bhaio aur behno, seat belt baandh lo!',
+    ],
+    evolve: [
+      'Wah! Kya scene hai! Naya Era shuru!',
+      'Sabka saath, sabka vikas!',
+      'Digital India, turbo mode ON!',
+    ],
+    turret: ['Ekdum mast suraksha!', 'Ab aayega maza, turret ready!', 'Chaukidar ready hai!'],
+    ult: ['Bhaiyon aur behno, super strike!', 'Wah! Kya scene hai!', 'Surgical strike incoming!'],
     victory: ['Mitron, vijay bhava! Wah kya scene hai!'],
   },
   rahul: {
-    evolve: ['Maza aaya! Next level unlock!', 'Aalu se sona nahi, XP se Era!'],
-    ult: ['Khatam! Tata! Bye-bye!', 'Maza aaya! Bharat Yatra Surge!'],
-    heavy: ['Daro mat! March forward!', 'Maza aaya!'],
+    evolve: ['Maza aaya! Next level unlock!', 'Aalu se sona nahi, XP se Era!', 'Exit poll galat tha!'],
+    ult: ['Khatam! Tata! Bye-bye!', 'Maza aaya! Bharat Yatra Surge!', 'Prime time strike!'],
+    heavy: ['Daro mat! March forward!', 'Maza aaya!', 'Full energy rally!'],
     victory: ['Maza aaya! Khatam, tata, bye-bye!'],
   },
   kejriwal: [
     'Sab mile hue hain ji!',
     'Free Wi-Fi aur muffler power!',
     'Jhaadu chalega, rasta saaf!',
+    'Odd-even lagao ji lane mein!',
+    'Bijli free, fight free!',
   ],
 } as const;
 
