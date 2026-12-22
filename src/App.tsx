@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CampaignSkinsModal } from './components/CampaignSkinsModal';
 import { GameHud } from './components/GameHud';
 import { GameOverlayModal } from './components/GameOverlayModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { RotatePromptOverlay } from './components/RotatePromptOverlay';
 import { SoundDrawerModal } from './components/SoundDrawerModal';
 import { AGES, getRepairCost, HERO_ACTIVE_DURATION, HERO_DROP_COOLDOWN } from './game/config';
@@ -93,6 +94,7 @@ const INITIAL_HUD: HudSnapshot = {
   boothProgress: 0,
   boothContested: false,
   activeBoss: null,
+  activeEvent: null,
   repairCost: getRepairCost(0),
   repairCooldown: 0,
   repairMaxCooldown: 15,
@@ -108,6 +110,7 @@ const INITIAL_HUD: HudSnapshot = {
     topUnitDamage: 0,
     isNewBestTime: false,
     newlyUnlockedLabel: null,
+    newlyUnlockedAchievements: [],
   },
   winsCount: 0,
   campaign: loadCampaignProgress(),
@@ -376,6 +379,8 @@ export default function App() {
         visible={isPortraitMobile}
         onRequestLandscape={handleRequestLandscape}
       />
+
+      <OfflineIndicator />
     </main>
   );
 }

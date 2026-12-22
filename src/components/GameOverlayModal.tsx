@@ -2,6 +2,7 @@ import React from 'react';
 import { SlidersHorizontal, Trophy } from 'lucide-react';
 import { DIFFICULTY_SETTINGS, formatTime } from '../game/config';
 import { Difficulty, HudSnapshot } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface GameOverlayModalProps {
   hud: HudSnapshot;
@@ -109,6 +110,11 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
                 Unlocked: {hud.stats.newlyUnlockedLabel}
               </div>
             )}
+            {hud.stats.newlyUnlockedAchievements.length > 0 && (
+              <div className="mx-auto rounded-full border border-amber-400/55 bg-amber-950/80 px-3 py-0.5 text-[11px] font-extrabold text-amber-200 short:text-[10px]">
+                Achievement: {hud.stats.newlyUnlockedAchievements.join(' · ')}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-800 bg-zinc-900/75 p-3 text-left text-xs sm:grid-cols-3 short:grid-cols-3 short:gap-1.5 short:p-2 short:text-[11px]">
               <div>
                 <div className="text-[10px] text-zinc-400 short:text-[9px]">Match Time</div>
@@ -156,9 +162,19 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
           </div>
         )}
 
-        {!isGameOver && hud.winsCount > 0 && (
-          <div className="mb-4 text-xs font-bold text-emerald-300 short:mb-2 short:text-[11px]">
-            <span className="font-mono-num">Career Wins: {hud.winsCount}</span>
+        {!isGameOver && (hud.winsCount > 0 || hud.campaign.bestStreak > 0) && (
+          <div className="mb-4 flex flex-wrap items-center justify-center gap-3 text-xs font-bold short:mb-2 short:text-[11px]">
+            <span className="font-mono-num text-emerald-300">Career Wins: {hud.winsCount}</span>
+            {hud.campaign.currentStreak > 0 && (
+              <span className="font-mono-num text-amber-300">
+                Streak: {hud.campaign.currentStreak}
+              </span>
+            )}
+            {hud.campaign.bestStreak > 1 && (
+              <span className="font-mono-num text-zinc-400">
+                Best: {hud.campaign.bestStreak}
+              </span>
+            )}
           </div>
         )}
 
@@ -189,6 +205,7 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
             <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-300" />
             <span>Custom Audio</span>
           </button>
+          <PWAInstallButton />
         </div>
       </div>
     </div>

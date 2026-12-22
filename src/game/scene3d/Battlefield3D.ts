@@ -83,6 +83,11 @@ export class Battlefield3D {
   private smoothLookY = 3.3;
   private contextLost = false;
   private lastDrawTime = 0;
+  private qualityTier: 'high' | 'medium' | 'low' = 'high';
+  private perfAccum = 0;
+  private perfFrames = 0;
+  private slowStreak = 0;
+  private fastStreak = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -103,12 +108,17 @@ export class Battlefield3D {
       this.isSoftwareGl = /swiftshader|llvmpipe|software/i.test(renStr);
     }
 
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const isTouchPhone =
+      typeof window !== 'undefined' &&
+      ((window.matchMedia?.('(pointer: coarse)').matches ?? false) || navigator.maxTouchPoints > 0) &&
+      Math.min(window.innerWidth, window.innerHeight) <= 560;
+    this.qualityTier = this.isSoftwareGl ? 'low' : isTouchPhone ? 'medium' : 'high';
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = this.qualityTier !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const canvas = this.renderer.domElement;
@@ -264,11 +274,60 @@ export class Battlefield3D {
     return this.renderer.domElement;
   }
 
+  private getTargetPixelRatio(): number {
+    const rawDpr = window.devicePixelRatio || 1;
+    if (this.qualityTier === 'low') return 1;
+    if (this.qualityTier === 'medium') return Math.min(rawDpr, 1.35);
+    return Math.min(rawDpr, 2);
+  }
+
+  private applyQualityTier(nextTier: 'high' | 'medium' | 'low'): void {
+    if (this.qualityTier === nextTier) return;
+    this.qualityTier = nextTier;
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
+    this.renderer.setSize(this.viewW, this.viewH);
+    const useShadows = nextTier !== 'low';
+    this.renderer.shadowMap.enabled = useShadows;
+    this.sunLight.castShadow = useShadows;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private updateAdaptiveQuality(rawDt: number): void {
+    if (this.isSoftwareGl || rawDt <= 0 || rawDt > 0.25) return;
+    this.perfAccum += rawDt;
+    this.perfFrames++;
+    if (this.perfAccum < 1.25) return;
+    const avgMs = (this.perfAccum / Math.max(1, this.perfFrames)) * 1000;
+    this.perfAccum = 0;
+    this.perfFrames = 0;
+    if (avgMs > 28) {
+      this.slowStreak++;
+      this.fastStreak = 0;
+      if (this.slowStreak >= 2) {
+        this.slowStreak = 0;
+        if (this.qualityTier === 'high') this.applyQualityTier('medium');
+        else if (this.qualityTier === 'medium') this.applyQualityTier('low');
+      }
+    } else if (avgMs < 17.5) {
+      this.fastStreak++;
+      this.slowStreak = 0;
+      if (this.fastStreak >= 5) {
+        this.fastStreak = 0;
+        if (this.qualityTier === 'low') this.applyQualityTier('medium');
+        else if (this.qualityTier === 'medium') this.applyQualityTier('high');
+      }
+    } else {
+      this.slowStreak = 0;
+      this.fastStreak = 0;
+    }
+  }
+
   public resize(width: number, height: number): void {
     this.viewW = Math.max(1, width);
     this.viewH = Math.max(1, height);
     this.camera.aspect = this.viewW / this.viewH;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(this.viewW, this.viewH);
   }
 
@@ -413,6 +472,17 @@ export class Battlefield3D {
       const now = performance.now();
       if (now - this.lastDrawTime < 30) return [];
       this.lastDrawTime = now;
+    } else {
+      this.updateAdaptiveQuality(rawDt);
+    }
+
+    // Subtle lighting mood feedback for Live Election Events (Power Cut dims briefly)
+    const baseSunIntensity = Math.max(game.left.age, game.right.age) >= 6 ? 1.4 : 1.9;
+    if (game.activeEvent?.id === 'power_cut') {
+      const flicker = Math.sin(worldTimeSec * 19) > 0.72 ? 0.55 : 0.85;
+      this.sunLight.intensity = baseSunIntensity * 0.52 * flicker;
+    } else {
+      this.sunLight.intensity = baseSunIntensity;
     }
 
     // Check era & skin theme transitions
@@ -633,8 +703,10 @@ export class Battlefield3D {
               ? 0xfef08a
               : 0xfde68a;
     this.scratchColor.setHex(wColor);
+    const maxWeather =
+      this.qualityTier === 'low' ? 36 : this.qualityTier === 'medium' ? 76 : MAX_WEATHER_PARTICLES;
     for (const wp of game.weatherParticles) {
-      if (wIdx >= MAX_WEATHER_PARTICLES) break;
+      if (wIdx >= maxWeather) break;
       this.scratchObj.position.set(
         this.smoothCamX - 24 + (wp.x % 48),
         Math.max(0.2, (groundY - wp.y) * 0.032),

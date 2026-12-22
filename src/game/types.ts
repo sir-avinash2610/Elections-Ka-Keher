@@ -7,6 +7,16 @@ export type CameraPreset = 'manual' | 'my_base' | 'frontline' | 'enemy_base' | '
 export type CustomAudioSlot = 'evolve' | 'ultimate' | 'kejriwal' | 'victory';
 export type BannerId = 'default' | 'lotus' | 'imperial' | 'champion';
 export type PaletteId = 'default' | 'emerald_gold' | 'royal_amethyst' | 'obsidian_elite';
+export type ElectionEventId = 'freebie' | 'power_cut' | 'viral' | 'exit_poll' | 'rally';
+export type AchievementId =
+  | 'first_win'
+  | 'streak_3'
+  | 'hard_win'
+  | 'impossible_win'
+  | 'boss_slayer'
+  | 'booth_master'
+  | 'speed_runner'
+  | 'ult_master';
 export type ProjectileType =
   | 'paper'
   | 'tea'
@@ -339,6 +349,32 @@ export interface TroopPaletteDef {
   swatch: string;
 }
 
+export interface ElectionEventDef {
+  id: ElectionEventId;
+  title: string;
+  badge: string;
+  effectText: string;
+  duration: number;
+  accentColor: string;
+}
+
+export interface ActiveElectionEvent {
+  id: ElectionEventId;
+  title: string;
+  badge: string;
+  effectText: string;
+  accentColor: string;
+  remaining: number;
+  duration: number;
+}
+
+export interface AchievementDef {
+  id: AchievementId;
+  title: string;
+  description: string;
+  icon: string;
+}
+
 export interface CampaignProgress {
   winsByDiff: Record<Difficulty, number>;
   bestTimes: Record<Difficulty, number | null>;
@@ -346,6 +382,9 @@ export interface CampaignProgress {
   unlockedPalettes: PaletteId[];
   equippedBanner: BannerId;
   equippedPalette: PaletteId;
+  currentStreak: number;
+  bestStreak: number;
+  unlockedAchievements: AchievementId[];
 }
 
 export interface MatchStats {
@@ -360,6 +399,7 @@ export interface MatchStats {
   topUnitDamage: number;
   isNewBestTime: boolean;
   newlyUnlockedLabel: string | null;
+  newlyUnlockedAchievements: string[];
 }
 
 export interface ActiveBossHud {
@@ -404,6 +444,9 @@ export interface GameWorldState {
   killsByUnit: Record<string, number>;
   equippedBanner: BannerId;
   equippedPalette: PaletteId;
+  activeEvent: ActiveElectionEvent | null;
+  nextEventTimer: number;
+  lastEventId: ElectionEventId | null;
 }
 
 export interface MemeToast {
@@ -448,6 +491,7 @@ export interface HudSnapshot {
   boothProgress: number;
   boothContested: boolean;
   activeBoss: ActiveBossHud | null;
+  activeEvent: ActiveElectionEvent | null;
   repairCost: number;
   repairCooldown: number;
   repairMaxCooldown: number;

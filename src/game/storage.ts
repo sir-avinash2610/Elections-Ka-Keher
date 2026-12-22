@@ -1,8 +1,12 @@
 import {
+  AchievementDef,
+  AchievementId,
   BannerId,
   BannerSkinDef,
   CampaignProgress,
   Difficulty,
+  ElectionEventDef,
+  MatchStats,
   PaletteId,
   TroopPaletteDef,
   UnitClass,
@@ -11,6 +15,60 @@ import {
 
 export const CAMPAIGN_STORAGE_KEY = 'age_of_elections_campaign_v2';
 const LEGACY_WINS_KEY = 'age_of_elections_wins_v1';
+
+export const ELECTION_EVENTS: ElectionEventDef[] = [
+  {
+    id: 'freebie',
+    title: 'Freebie Storm',
+    badge: '💰',
+    effectText: '+12g/s Bonus Rain',
+    duration: 10,
+    accentColor: '#fbbf24',
+  },
+  {
+    id: 'power_cut',
+    title: 'Power Cut',
+    badge: '⚡',
+    effectText: 'Turrets -25% Speed',
+    duration: 10,
+    accentColor: '#94a3b8',
+  },
+  {
+    id: 'viral',
+    title: 'Viral Meme Wave',
+    badge: '🔥',
+    effectText: '2× XP Everywhere',
+    duration: 12,
+    accentColor: '#f472b6',
+  },
+  {
+    id: 'exit_poll',
+    title: 'Exit Poll Surge',
+    badge: '📊',
+    effectText: '+30% Train & Move',
+    duration: 12,
+    accentColor: '#2dd4bf',
+  },
+  {
+    id: 'rally',
+    title: 'Mega Rally Rush',
+    badge: '📢',
+    effectText: '+35% Hero & Ult Charge',
+    duration: 10,
+    accentColor: '#a78bfa',
+  },
+];
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: 'first_win', title: 'First Mandate', description: 'Win your first match', icon: '🏆' },
+  { id: 'streak_3', title: 'Hat-Trick Wave', description: 'Win 3 matches in a row', icon: '🔥' },
+  { id: 'hard_win', title: 'Strong Majority', description: 'Win on Hard or Impossible', icon: '🛡️' },
+  { id: 'impossible_win', title: 'Absolute Sweep', description: 'Win on Impossible mode', icon: '👑' },
+  { id: 'boss_slayer', title: 'Rath Breaker', description: 'Defeat 2+ Bosses in 1 match', icon: '💥' },
+  { id: 'booth_master', title: 'Booth King', description: 'Hold Booth 60s+ in 1 match', icon: '🚩' },
+  { id: 'speed_runner', title: 'Blitz Campaign', description: 'Win in under 3:00', icon: '⏱️' },
+  { id: 'ult_master', title: 'Sky Sweeper', description: 'Score 10+ Ult kills in 1 match', icon: '⚡' },
+];
 
 export const BANNER_SKINS: BannerSkinDef[] = [
   {
@@ -138,6 +196,9 @@ export function getDefaultCampaignProgress(): CampaignProgress {
     unlockedPalettes: legacyWins > 0 ? ['default', 'emerald_gold'] : ['default'],
     equippedBanner: 'default',
     equippedPalette: 'default',
+    currentStreak: 0,
+    bestStreak: 0,
+    unlockedAchievements: legacyWins > 0 ? ['first_win'] : [],
   };
 }
 
@@ -167,6 +228,11 @@ export function loadCampaignProgress(): CampaignProgress {
         : def.unlockedPalettes,
       equippedBanner: parsed.equippedBanner ?? 'default',
       equippedPalette: parsed.equippedPalette ?? 'default',
+      currentStreak: Number(parsed.currentStreak ?? 0) || 0,
+      bestStreak: Number(parsed.bestStreak ?? 0) || 0,
+      unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
+        ? Array.from(new Set<AchievementId>(parsed.unlockedAchievements))
+        : def.unlockedAchievements,
     };
   } catch {
     return getDefaultCampaignProgress();
@@ -188,13 +254,29 @@ export function getTotalWins(progress: CampaignProgress): number {
 export function recordCampaignVictory(
   current: CampaignProgress,
   diff: Difficulty,
-  durationSec: number
-): { next: CampaignProgress; isNewBestTime: boolean; newlyUnlockedLabel: string | null } {
+  durationSec: number,
+  matchStats?: MatchStats
+): {
+  next: CampaignProgress;
+  isNewBestTime: boolean;
+  newlyUnlockedLabel: string | null;
+  newlyUnlockedAchievements: string[];
+} {
   const prevBest = current.bestTimes[diff];
   const isNewBestTime = prevBest === null || durationSec < prevBest;
   const nextBanners = new Set<BannerId>(current.unlockedBanners);
   const nextPalettes = new Set<PaletteId>(current.unlockedPalettes);
+  const nextAchievements = new Set<AchievementId>(current.unlockedAchievements);
   const unlockedNames: string[] = [];
+  const newAchNames: string[] = [];
+
+  const grantAch = (id: AchievementId) => {
+    if (!nextAchievements.has(id)) {
+      nextAchievements.add(id);
+      const def = ACHIEVEMENTS.find((a) => a.id === id);
+      if (def) newAchNames.push(def.title);
+    }
+  };
 
   if (diff === 'normal' || diff === 'hard' || diff === 'impossible') {
     if (!nextBanners.has('lotus')) {
@@ -215,6 +297,7 @@ export function recordCampaignVictory(
       nextPalettes.add('royal_amethyst');
       unlockedNames.push('Royal Amethyst Palette');
     }
+    grantAch('hard_win');
   }
   if (diff === 'impossible') {
     if (!nextBanners.has('champion')) {
@@ -225,6 +308,18 @@ export function recordCampaignVictory(
       nextPalettes.add('obsidian_elite');
       unlockedNames.push('Obsidian Elite Palette');
     }
+    grantAch('impossible_win');
+  }
+
+  const nextStreak = (current.currentStreak || 0) + 1;
+  const nextBestStreak = Math.max(current.bestStreak || 0, nextStreak);
+  grantAch('first_win');
+  if (nextStreak >= 3) grantAch('streak_3');
+  if (durationSec < 180) grantAch('speed_runner');
+  if (matchStats) {
+    if (matchStats.bossesDefeated >= 2) grantAch('boss_slayer');
+    if (matchStats.boothControlSec >= 60) grantAch('booth_master');
+    if (matchStats.ultKills >= 10) grantAch('ult_master');
   }
 
   const next: CampaignProgress = {
@@ -240,6 +335,9 @@ export function recordCampaignVictory(
     unlockedPalettes: Array.from(nextPalettes),
     equippedBanner: current.equippedBanner,
     equippedPalette: current.equippedPalette,
+    currentStreak: nextStreak,
+    bestStreak: nextBestStreak,
+    unlockedAchievements: Array.from(nextAchievements),
   };
   saveCampaignProgress(next);
 
@@ -247,5 +345,34 @@ export function recordCampaignVictory(
     next,
     isNewBestTime,
     newlyUnlockedLabel: unlockedNames.length > 0 ? unlockedNames.join(' + ') : null,
+    newlyUnlockedAchievements: newAchNames,
   };
+}
+
+export function recordCampaignDefeat(
+  current: CampaignProgress,
+  matchStats?: MatchStats
+): { next: CampaignProgress; newlyUnlockedAchievements: string[] } {
+  const nextAchievements = new Set<AchievementId>(current.unlockedAchievements);
+  const newAchNames: string[] = [];
+  const grantAch = (id: AchievementId) => {
+    if (!nextAchievements.has(id)) {
+      nextAchievements.add(id);
+      const def = ACHIEVEMENTS.find((a) => a.id === id);
+      if (def) newAchNames.push(def.title);
+    }
+  };
+  if (matchStats) {
+    if (matchStats.bossesDefeated >= 2) grantAch('boss_slayer');
+    if (matchStats.boothControlSec >= 60) grantAch('booth_master');
+    if (matchStats.ultKills >= 10) grantAch('ult_master');
+  }
+
+  const next: CampaignProgress = {
+    ...current,
+    currentStreak: 0,
+    unlockedAchievements: Array.from(nextAchievements),
+  };
+  saveCampaignProgress(next);
+  return { next, newlyUnlockedAchievements: newAchNames };
 }

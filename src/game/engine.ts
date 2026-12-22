@@ -31,9 +31,11 @@ import {
 } from './renderer';
 import { Battlefield3D } from './scene3d/Battlefield3D';
 import {
+  ELECTION_EVENTS,
   getTotalWins,
   getUnitRole,
   loadCampaignProgress,
+  recordCampaignDefeat,
   recordCampaignVictory,
   saveCampaignProgress,
 } from './storage';
@@ -316,11 +318,15 @@ export class GameEngine {
         topUnitDamage: 0,
         isNewBestTime: false,
         newlyUnlockedLabel: null,
+        newlyUnlockedAchievements: [],
       },
       damageByUnit: {},
       killsByUnit: {},
       equippedBanner: this.campaign.equippedBanner,
       equippedPalette: this.campaign.equippedPalette,
+      activeEvent: null,
+      nextEventTimer: 32,
+      lastEventId: null,
     };
   }
 
@@ -1064,9 +1070,11 @@ export class GameEngine {
   }
 
   private updateFactionEconomyAndQueue(faction: FactionState, dt: number): void {
+    const activeEvtId = this.game.activeEvent?.id ?? null;
     const diffMult =
       faction.side === 'right' ? DIFFICULTY_SETTINGS[this.game.difficulty].aiResourceMult : 1.0;
-    const drip = AGES[faction.age].goldDrip * diffMult;
+    const freebieBonus = activeEvtId === 'freebie' ? 12 : 0;
+    const drip = AGES[faction.age].goldDrip * diffMult + freebieBonus;
     faction.goldDripAccum += drip * dt;
     if (faction.goldDripAccum >= 1) {
       const whole = Math.floor(faction.goldDripAccum);
@@ -1075,13 +1083,15 @@ export class GameEngine {
       if (faction.side === 'left') this.game.stats.goldEarned += whole;
     }
 
-    if (faction.ultCooldown > 0) faction.ultCooldown = Math.max(0, faction.ultCooldown - dt);
-    if (faction.heroCooldown > 0) faction.heroCooldown = Math.max(0, faction.heroCooldown - dt);
+    const cdMult = activeEvtId === 'rally' ? 1.35 : 1.0;
+    if (faction.ultCooldown > 0) faction.ultCooldown = Math.max(0, faction.ultCooldown - dt * cdMult);
+    if (faction.heroCooldown > 0) faction.heroCooldown = Math.max(0, faction.heroCooldown - dt * cdMult);
     if (faction.repairCooldown > 0) faction.repairCooldown = Math.max(0, faction.repairCooldown - dt);
     if (faction.leaderCheer > 0) faction.leaderCheer = Math.max(0, faction.leaderCheer - dt);
 
+    const trainMult = activeEvtId === 'exit_poll' ? 1.3 : 1.0;
     if (faction.queue.length > 0) {
-      faction.queueTimer -= dt;
+      faction.queueTimer -= dt * trainMult;
       if (faction.queueTimer <= 0) {
         const spawnX = faction.side === 'left' ? LEFT_BASE_X + BASE_WIDTH + 10 : RIGHT_BASE_X - 10;
         const blocked = this.game.units.some(
@@ -1097,11 +1107,12 @@ export class GameEngine {
       }
     }
 
+    const turretRateMult = activeEvtId === 'power_cut' ? 0.75 : 1.0;
     const enemySide: Side = faction.side === 'left' ? 'right' : 'left';
     for (let s = 0; s < 4; s++) {
       const t = faction.turrets[s];
       if (!t) continue;
-      if (t.cooldown > 0) t.cooldown -= dt;
+      if (t.cooldown > 0) t.cooldown -= dt * turretRateMult;
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 5);
 
       const pos = getTurretCoords(faction.side, s, this.groundY);
@@ -1270,10 +1281,12 @@ export class GameEngine {
         starBonus *
         diffMult
     );
+    const xpMult = this.game.activeEvent?.id === 'viral' ? 2.0 : 1.0;
     let xpReward = Math.round(
       (u.isBoss ? 420 + u.age * 140 : u.isSpecial ? 160 + u.age * 90 : u.def.cost * 1.65) *
         starBonus *
-        diffMult
+        diffMult *
+        xpMult
     );
 
     if (u.isBoss && u.side === 'right') {
@@ -1381,10 +1394,16 @@ export class GameEngine {
     this.game.stats.boothControlSec = Math.round(this.game.booth.leftControlSec);
 
     if (winnerSide === 'left') {
-      const result = recordCampaignVictory(this.campaign, this.game.difficulty, this.game.elapsed);
+      const result = recordCampaignVictory(
+        this.campaign,
+        this.game.difficulty,
+        this.game.elapsed,
+        this.game.stats
+      );
       this.campaign = result.next;
       this.game.stats.isNewBestTime = result.isNewBestTime;
       this.game.stats.newlyUnlockedLabel = result.newlyUnlockedLabel;
+      this.game.stats.newlyUnlockedAchievements = result.newlyUnlockedAchievements;
 
       this.audio.levelUp();
       if (!this.audio.playCustomClip('victory')) {
@@ -1393,9 +1412,53 @@ export class GameEngine {
         this.handleMemeVisual('modi', pickLine(MEME_LINES.modi.victory));
       }
     } else {
+      const result = recordCampaignDefeat(this.campaign, this.game.stats);
+      this.campaign = result.next;
+      this.game.stats.newlyUnlockedAchievements = result.newlyUnlockedAchievements;
       this.audio.speakMeme('rahul', pickLine(MEME_LINES.rahul.victory), true);
     }
     this.emitHud();
+  }
+
+  private updateElectionEvents(dt: number): void {
+    if (this.game.activeEvent) {
+      this.game.activeEvent.remaining -= dt;
+      if (this.game.activeEvent.remaining <= 0) {
+        this.game.activeEvent = null;
+        this.game.nextEventTimer = 34 + Math.random() * 14;
+      }
+      return;
+    }
+    this.game.nextEventTimer -= dt;
+    if (this.game.nextEventTimer <= 0) {
+      const candidates = ELECTION_EVENTS.filter((e) => e.id !== this.game.lastEventId);
+      const chosen = candidates[Math.floor(Math.random() * candidates.length)] ?? ELECTION_EVENTS[0];
+      this.game.lastEventId = chosen.id;
+      this.game.activeEvent = {
+        id: chosen.id,
+        title: chosen.title,
+        badge: chosen.badge,
+        effectText: chosen.effectText,
+        accentColor: chosen.accentColor,
+        remaining: chosen.duration,
+        duration: chosen.duration,
+      };
+      this.audio.boothCapture();
+      this.game.left.leaderCheer = Math.max(this.game.left.leaderCheer, 1.8);
+      this.game.right.leaderCheer = Math.max(this.game.right.leaderCheer, 1.8);
+      this.addFloatText(
+        this.game.cameraX + this.viewW * 0.5,
+        this.groundY - 190,
+        `⚡ ${chosen.title.toUpperCase()}! ${chosen.effectText}`,
+        chosen.accentColor,
+        18
+      );
+      this.onMemeToast({
+        id: this.toastId++,
+        character: chosen.id === 'power_cut' ? 'kejriwal' : chosen.id === 'exit_poll' ? 'rahul' : 'modi',
+        text: `${chosen.badge} ${chosen.title}: ${chosen.effectText}!`,
+      });
+    }
   }
 
   private updatePollingBooth(dt: number): void {
@@ -1447,7 +1510,7 @@ export class GameEngine {
         b.dripTimer = 2.0;
         const f = b.owner === 'left' ? this.game.left : this.game.right;
         const gBonus = 10 + f.age * 7;
-        const xBonus = 14 + f.age * 10;
+        const xBonus = (14 + f.age * 10) * (this.game.activeEvent?.id === 'viral' ? 2 : 1);
         f.gold += gBonus;
         f.xp += xBonus;
         if (b.owner === 'left') {
@@ -1597,9 +1660,10 @@ export class GameEngine {
           }
 
           if (!blockedByAlly) {
+            const moveMult = this.game.activeEvent?.id === 'exit_poll' ? 1.3 : 1.0;
             u.isWalking = true;
-            u.x += u.dir * u.speed * dt;
-            u.walkPhase += dt * (u.speed * 0.13);
+            u.x += u.dir * u.speed * moveMult * dt;
+            u.walkPhase += dt * (u.speed * moveMult * 0.13);
             if (emitDust && (u.isBoss || u.role === 'TANK' || u.speed >= 78)) {
               this.game.particles.push({
                 x: u.x - u.dir * 10,
@@ -2031,10 +2095,14 @@ export class GameEngine {
       boothProgress: this.game.booth.progress,
       boothContested: this.game.booth.contested,
       activeBoss,
+      activeEvent: this.game.activeEvent ? { ...this.game.activeEvent } : null,
       repairCost: getRepairCost(L.age),
       repairCooldown: L.repairCooldown,
       repairMaxCooldown: L.repairMaxCooldown,
-      stats: { ...this.game.stats },
+      stats: {
+        ...this.game.stats,
+        newlyUnlockedAchievements: [...this.game.stats.newlyUnlockedAchievements],
+      },
       winsCount: getTotalWins(this.campaign),
       campaign: {
         ...this.campaign,
@@ -2042,6 +2110,7 @@ export class GameEngine {
         bestTimes: { ...this.campaign.bestTimes },
         unlockedBanners: [...this.campaign.unlockedBanners],
         unlockedPalettes: [...this.campaign.unlockedPalettes],
+        unlockedAchievements: [...this.campaign.unlockedAchievements],
       },
       musicMuted: this.audio.musicMuted,
       voiceMuted: this.audio.voiceMuted,
@@ -2127,6 +2196,7 @@ export class GameEngine {
       this.updateCamera(rawDt);
       this.updateFactionEconomyAndQueue(this.game.left, simDt);
       this.updateFactionEconomyAndQueue(this.game.right, simDt);
+      this.updateElectionEvents(simDt);
       this.updateAI(simDt);
       this.updatePollingBooth(simDt);
       combatLevel = this.updateUnits(simDt);

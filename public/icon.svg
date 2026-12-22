@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e1b2e"/>
+      <stop offset="55%" stop-color="#0b0a14"/>
+      <stop offset="100%" stop-color="#050507"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="tealSide" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="saffronSide" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fcd34d"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <rect x="18" y="18" width="476" height="476" rx="82" fill="none" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="10"/>
+  <!-- Left saffron ballot banner -->
+  <path d="M98 158 L244 158 L244 388 L171 334 L98 388 Z" fill="url(#saffronSide)" opacity="0.92"/>
+  <!-- Right teal ballot banner -->
+  <path d="M268 158 L414 158 L414 388 L341 334 L268 388 Z" fill="url(#tealSide)" opacity="0.92"/>
+  <!-- Center crown / ballot emblem -->
+  <path d="M168 240 L194 148 L256 206 L318 148 L344 240 Z" fill="url(#crown)" stroke="#09090b" stroke-width="12" stroke-linejoin="round"/>
+  <rect x="174" y="236" width="164" height="36" rx="12" fill="#f59e0b" stroke="#09090b" stroke-width="10"/>
+  <circle cx="194" cy="142" r="14" fill="#fef08a" stroke="#09090b" stroke-width="7"/>
+  <circle cx="256" cy="196" r="15" fill="#fef08a" stroke="#09090b" stroke-width="7"/>
+  <circle cx="318" cy="142" r="14" fill="#fef08a" stroke="#09090b" stroke-width="7"/>
+  <!-- Stylized crossed battle sparks / ballot check -->
+  <circle cx="256" cy="342" r="56" fill="#0b0a14" stroke="#f8fafc" stroke-width="10"/>
+  <path d="M230 343 L249 362 L286 321" fill="none" stroke="#fde047" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
