@@ -5,6 +5,8 @@ import {
   BASE_WIDTH,
   COLLAPSE_DURATION,
   DIFFICULTY_SETTINGS,
+  getHeroModeStats,
+  getHeroUpgradeCost,
   getRepairCost,
   getStarStatMultiplier,
   getUnitUpgradeCost,
@@ -37,6 +39,7 @@ import {
   loadCampaignProgress,
   recordCampaignDefeat,
   recordCampaignVictory,
+  recordEndlessRun,
   saveCampaignProgress,
 } from './storage';
 import {
@@ -48,8 +51,10 @@ import {
   CharacterId,
   Difficulty,
   FactionState,
+  GameMode,
   GameSpeed,
   GameWorldState,
+  HeroMode,
   HudSnapshot,
   MemeToast,
   PaletteId,
@@ -218,7 +223,7 @@ export class GameEngine {
     this.game.cameraPreset = 'manual';
   }
 
-  private createInitialState(difficulty: Difficulty): GameWorldState {
+  private createInitialState(difficulty: Difficulty, gameMode: GameMode = 'campaign'): GameWorldState {
     const existingWeather = this.game?.weatherParticles || createSceneryProps().weather;
     return {
       running: false,
@@ -230,6 +235,11 @@ export class GameEngine {
       over: false,
       winner: null,
       difficulty,
+      gameMode,
+      waveNumber: 0,
+      waveTimer: 1.6,
+      waveSpawnRemaining: 0,
+      waveSpawnTick: 0,
       gameSpeed: 1,
       cameraPreset: 'manual',
       elapsed: 0,
@@ -244,6 +254,8 @@ export class GameEngine {
         hp: AGES[0].baseMaxHp,
         maxHp: AGES[0].baseMaxHp,
         unitStars: [1, 1, 1, 1],
+        heroStar: 1,
+        heroMode: 'melee',
         slotsUnlocked: [true, false, false, false],
         turrets: [null, null, null, null],
         queue: [],
@@ -268,6 +280,8 @@ export class GameEngine {
           hp: maxHp,
           maxHp,
           unitStars: [1, 1, 1, 1] as [number, number, number, number],
+          heroStar: 1,
+          heroMode: 'melee' as HeroMode,
           slotsUnlocked: [true, false, false, false] as [boolean, boolean, boolean, boolean],
           turrets: [null, null, null, null] as [null, null, null, null],
           queue: [],
@@ -317,6 +331,8 @@ export class GameEngine {
         topUnitName: '—',
         topUnitDamage: 0,
         isNewBestTime: false,
+        isNewBestWave: false,
+        wavesCleared: 0,
         newlyUnlockedLabel: null,
         newlyUnlockedAchievements: [],
       },
@@ -337,6 +353,11 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public setGameMode(mode: GameMode): void {
+    this.game.gameMode = mode;
+    this.emitHud();
+  }
+
   public setGameSpeed(speed: GameSpeed): void {
     this.game.gameSpeed = speed;
     this.emitHud();
@@ -347,12 +368,13 @@ export class GameEngine {
     this.setGameSpeed(next);
   }
 
-  public startNewGame(difficulty?: Difficulty): void {
+  public startNewGame(difficulty?: Difficulty, mode?: GameMode): void {
     const chosenDiff = difficulty ?? this.game.difficulty;
+    const chosenMode = mode ?? this.game.gameMode;
     this.audio.stopActiveVoice();
     this.audio.startMusic();
     this.audio.prewarmVoices();
-    this.game = this.createInitialState(chosenDiff);
+    this.game = this.createInitialState(chosenDiff, chosenMode);
     this.game.running = true;
     this.emitHud();
     setTimeout(() => {
@@ -360,6 +382,12 @@ export class GameEngine {
         this.audio.speakMeme('modi', pickLine(MEME_LINES.modi.start), true);
       }
     }, 350);
+  }
+
+  public setPaused(paused: boolean): void {
+    if (!this.game.running || this.game.over) return;
+    this.game.paused = paused;
+    this.emitHud();
   }
 
   public togglePause(): void {
@@ -449,16 +477,104 @@ export class GameEngine {
       .reduce((mx, u) => Math.max(mx, u.x), LEFT_BASE_X + BASE_WIDTH + 220);
     const dropX = Math.min(RIGHT_BASE_X - 220, frontX + 60);
 
-    const scale = 1 + f.age * 0.58;
-    const scaledDef: UnitDef = {
-      ...MODI_HERO_DEF,
-      hp: Math.round(MODI_HERO_DEF.hp * scale),
-      dmg: Math.round(MODI_HERO_DEF.dmg * scale),
-    };
-    this.spawnHeroUnit('left', 'modi', scaledDef, f.age, dropX);
+    const { def: scaledDef, role, duration } = getHeroModeStats(
+      MODI_HERO_DEF,
+      f.heroMode,
+      f.age,
+      f.heroStar,
+      0.58,
+      1
+    );
+    this.spawnHeroUnit('left', 'modi', scaledDef, f.age, dropX, f.heroMode, f.heroStar, role, duration);
     this.audio.heroDrop();
     this.audio.speakMeme('modi', pickLine(MEME_LINES.modi.heroDrop), true);
     this.game.screenShake = Math.max(this.game.screenShake, 0.55);
+    this.emitHud();
+  }
+
+  public setPlayerHeroMode(mode: HeroMode): void {
+    const f = this.game.left;
+    if (f.heroMode === mode) return;
+    f.heroMode = mode;
+
+    const activeHero = this.game.units.find((u) => u.side === 'left' && u.isHero && u.hp > 0);
+    if (activeHero) {
+      const hpRatio = Math.max(0.05, Math.min(1, activeHero.hp / Math.max(1, activeHero.maxHp)));
+      const timeRatio = Math.max(
+        0.05,
+        Math.min(1, (activeHero.heroTimer ?? HERO_ACTIVE_DURATION) / Math.max(0.1, activeHero.heroMaxTimer ?? HERO_ACTIVE_DURATION))
+      );
+      const { def, role, duration } = getHeroModeStats(
+        MODI_HERO_DEF,
+        mode,
+        activeHero.age,
+        activeHero.starLevel,
+        0.58,
+        1
+      );
+      activeHero.heroMode = mode;
+      activeHero.def = def;
+      activeHero.role = role;
+      activeHero.maxHp = def.hp;
+      activeHero.hp = Math.max(1, Math.round(def.hp * hpRatio));
+      activeHero.dmg = def.dmg;
+      activeHero.speed = def.speed;
+      activeHero.heroMaxTimer = duration;
+      activeHero.heroTimer = duration * timeRatio;
+      this.spawnBurst(activeHero.x, this.groundY - 40, mode === 'archery' ? '#38bdf8' : '#fbbf24', 12);
+      this.addFloatText(
+        activeHero.x,
+        this.groundY - 125,
+        mode === 'archery' ? '🏹 Archery Mode!' : '⚔ Melee Mode!',
+        mode === 'archery' ? '#7dd3fc' : '#fde047',
+        14
+      );
+    }
+    this.emitHud();
+  }
+
+  public togglePlayerHeroMode(): void {
+    this.setPlayerHeroMode(this.game.left.heroMode === 'melee' ? 'archery' : 'melee');
+  }
+
+  public upgradePlayerHero(): void {
+    if (!this.game.running || this.game.paused || this.game.over) return;
+    this.audio.init();
+    const f = this.game.left;
+    const cost = getHeroUpgradeCost(f.heroStar, f.age);
+    if (cost === null || f.gold < cost) return;
+
+    f.gold -= cost;
+    f.heroStar += 1;
+    this.audio.levelUp();
+
+    const activeHero = this.game.units.find((u) => u.side === 'left' && u.isHero && u.hp > 0);
+    if (activeHero) {
+      const mode = activeHero.heroMode ?? f.heroMode;
+      const { def, role, duration } = getHeroModeStats(
+        MODI_HERO_DEF,
+        mode,
+        activeHero.age,
+        f.heroStar,
+        0.58,
+        1
+      );
+      const hpDelta = Math.max(0, def.hp - activeHero.maxHp);
+      const timeDelta = Math.max(0, duration - (activeHero.heroMaxTimer ?? HERO_ACTIVE_DURATION));
+      activeHero.starLevel = f.heroStar;
+      activeHero.def = def;
+      activeHero.role = role;
+      activeHero.maxHp = def.hp;
+      activeHero.hp = Math.min(def.hp, activeHero.hp + hpDelta);
+      activeHero.dmg = def.dmg;
+      activeHero.speed = def.speed;
+      activeHero.heroMaxTimer = duration;
+      activeHero.heroTimer = (activeHero.heroTimer ?? HERO_ACTIVE_DURATION) + timeDelta;
+      this.spawnBurst(activeHero.x, this.groundY - 45, '#fde047', 16);
+      this.addFloatText(activeHero.x, this.groundY - 135, `Modi Hero ★${f.heroStar}!`, '#fde047', 15);
+    } else {
+      this.addFloatText(LEFT_BASE_X + 90, this.groundY - 125, `Modi Hero ★${f.heroStar}!`, '#fde047', 15);
+    }
     this.emitHud();
   }
 
@@ -472,19 +588,37 @@ export class GameEngine {
       .reduce((mn, u) => Math.min(mn, u.x), RIGHT_BASE_X - 220);
     const dropX = Math.max(LEFT_BASE_X + BASE_WIDTH + 220, frontX - 50);
     const diffCfg = DIFFICULTY_SETTINGS[this.game.difficulty];
-    const scale = (1 + f.age * 0.56) * diffCfg.aiStatMult;
-    const scaledDef: UnitDef = {
-      ...RAHUL_HERO_DEF,
-      hp: Math.round(RAHUL_HERO_DEF.hp * scale),
-      dmg: Math.round(RAHUL_HERO_DEF.dmg * scale),
-    };
-    this.spawnHeroUnit('right', 'rahul', scaledDef, f.age, dropX);
+    const { def: scaledDef, role, duration } = getHeroModeStats(
+      RAHUL_HERO_DEF,
+      'melee',
+      f.age,
+      1,
+      0.56,
+      diffCfg.aiStatMult
+    );
+    this.spawnHeroUnit('right', 'rahul', scaledDef, f.age, dropX, 'melee', 1, role, duration);
     this.audio.heroDrop();
     this.audio.speakMeme('rahul', pickLine(MEME_LINES.rahul.heroDrop), true);
   }
 
-  private spawnHeroUnit(side: Side, heroId: CharacterId, def: UnitDef, ageIdx: number, dropX: number): void {
+  private spawnHeroUnit(
+    side: Side,
+    heroId: CharacterId,
+    def: UnitDef,
+    ageIdx: number,
+    dropX: number,
+    heroMode: HeroMode,
+    starLevel: number,
+    role: 'TANK' | 'RANGED',
+    duration: number
+  ): void {
     const dir: 1 | -1 = side === 'left' ? 1 : -1;
+    const dropLabel =
+      side === 'left'
+        ? heroMode === 'archery'
+          ? '🏹 MODI ARCHER DROP!'
+          : '⚡ MODI RALLY DROP!'
+        : '🔥 RAHUL RALLY DROP!';
     this.game.units.push({
       id: this.nextUnitId++,
       side,
@@ -492,14 +626,15 @@ export class GameEngine {
       x: dropX,
       y: this.groundY - 260, // Leaps down from the sky!
       def,
-      role: 'TANK',
+      role,
       age: ageIdx,
-      starLevel: 3,
+      starLevel,
       isSpecial: false,
       isHero: true,
       heroId,
-      heroTimer: HERO_ACTIVE_DURATION,
-      heroMaxTimer: HERO_ACTIVE_DURATION,
+      heroMode,
+      heroTimer: duration,
+      heroMaxTimer: duration,
       auraRadius: HERO_AURA_RADIUS,
       hp: def.hp,
       maxHp: def.hp,
@@ -517,7 +652,7 @@ export class GameEngine {
     this.addFloatText(
       dropX,
       this.groundY - 135,
-      side === 'left' ? '⚡ MODI RALLY DROP!' : '🔥 RAHUL RALLY DROP!',
+      dropLabel,
       side === 'left' ? '#fde047' : '#2dd4bf',
       16
     );
@@ -683,8 +818,8 @@ export class GameEngine {
       ultType: ageData.ultType,
       age: ageIdx,
       color: ageData.ultColor,
-      timer: ageData.ultType === 'lightning' ? 4.6 : 2.8,
-      duration: ageData.ultType === 'lightning' ? 4.6 : 2.8,
+      timer: ageData.ultType === 'lightning' ? 4.6 : 4.2,
+      duration: ageData.ultType === 'lightning' ? 4.6 : 4.2,
     });
 
     for (let i = 0; i < waveCount; i++) {
@@ -716,13 +851,13 @@ export class GameEngine {
         targetX,
         targetZ: (Math.random() - 0.5) * 2.2,
         startY: ageData.ultType === 'volcano' ? 24 : 21 + Math.random() * 5,
-        delay: ageData.ultType === 'lightning' ? i * 0.24 : i * 0.16,
+        delay: ageData.ultType === 'lightning' ? i * 0.24 : i * 0.2,
         duration:
           ageData.ultType === 'lightning'
             ? 1.18
             : ageData.ultType === 'drone_lasers' || ageData.ultType === 'alien_invasion'
-              ? 1.15
-              : 0.72 + Math.random() * 0.16,
+              ? 1.48
+              : 1.24 + Math.random() * 0.16,
         elapsed: 0,
         dmg: baseDmg,
         radius: 135 + ageIdx * 14,
@@ -1340,8 +1475,95 @@ export class GameEngine {
     this.spawnBurst(u.x, this.groundY - 26, u.side === 'left' ? '#fbbf24' : '#2dd4bf', u.isBoss ? 24 : 12);
   }
 
+  private updateEndlessWaves(dt: number): void {
+    const ai = this.game.right;
+    const diffCfg = DIFFICULTY_SETTINGS[this.game.difficulty];
+
+    // Drip-spawn remaining units in the current wave
+    if (this.game.waveSpawnRemaining > 0) {
+      this.game.waveSpawnTick -= dt;
+      if (this.game.waveSpawnTick <= 0) {
+        this.game.waveSpawnTick = Math.max(0.55, 1.35 - this.game.waveNumber * 0.05);
+        this.game.waveSpawnRemaining -= 1;
+
+        const wAge = Math.min(AGES.length - 1, Math.floor((this.game.waveNumber - 1) / 2));
+        ai.age = Math.max(ai.age, wAge);
+        const roster = AGES[wAge].rightUnits;
+        const roll = Math.random();
+        const pickIdx =
+          this.game.waveNumber >= 4 && roll > 0.76 ? 3 :
+          this.game.waveNumber >= 2 && roll > 0.5 ? 2 :
+          roll > 0.28 ? 1 : 0;
+        const star =
+          this.game.waveNumber >= 7 ? 3 :
+          this.game.waveNumber >= 3 && Math.random() < 0.45 ? 2 : 1;
+        this.spawnUnitOnField('right', roster[pickIdx], wAge, star);
+      }
+      return;
+    }
+
+    const aliveEnemies = this.game.units.filter((u) => u.side === 'right' && u.hp > 0).length;
+    this.game.waveTimer -= dt;
+
+    // Start next wave when cleared or timer runs out
+    if (aliveEnemies === 0 || this.game.waveTimer <= 0) {
+      if (this.game.waveNumber > 0 && aliveEnemies === 0) {
+        // Wave Clear Jackpot!
+        const bonusGold = 110 + this.game.waveNumber * 35;
+        const bonusXp = 90 + this.game.waveNumber * 28;
+        this.game.left.gold += bonusGold;
+        this.game.left.xp += bonusXp;
+        this.game.stats.goldEarned += bonusGold;
+        this.game.left.hp = Math.min(
+          this.game.left.maxHp,
+          this.game.left.hp + Math.round(this.game.left.maxHp * 0.08)
+        );
+        this.game.stats.wavesCleared = this.game.waveNumber;
+        this.audio.jackpot();
+        this.addFloatText(
+          this.game.cameraX + this.viewW / 2,
+          this.groundY - 145,
+          `WAVE ${this.game.waveNumber} CLEARED! +${bonusGold}g`,
+          '#34d399',
+          18
+        );
+      }
+
+      this.game.waveNumber += 1;
+      const w = this.game.waveNumber;
+      const waveAge = Math.min(AGES.length - 1, Math.floor((w - 1) / 2));
+      ai.age = Math.max(ai.age, waveAge);
+      ai.maxHp = Math.round(AGES[waveAge].baseMaxHp * diffCfg.aiBaseHpMult);
+      ai.hp = ai.maxHp;
+
+      this.game.waveSpawnRemaining = Math.min(24, 4 + w * 2);
+      this.game.waveSpawnTick = 0.25;
+      this.game.waveTimer = Math.max(18, 30 - w * 0.6);
+
+      if (w % 3 === 0) {
+        this.spawnKejriwal();
+      }
+      if (w % 4 === 0) {
+        this.spawnMiniBoss();
+      }
+      this.addFloatText(
+        this.game.cameraX + this.viewW / 2,
+        175,
+        `🌊 WAVE ${w} INCOMING! 🌊`,
+        '#fde047',
+        24
+      );
+      this.emitHud();
+    }
+  }
+
   private damageBase(side: Side, dmg: number, callout?: string): void {
     const f = side === 'left' ? this.game.left : this.game.right;
+    if (side === 'right' && this.game.gameMode === 'endless') {
+      // Enemy stronghold is shielded in Endless Survival mode
+      this.addFloatText(RIGHT_BASE_X, this.groundY - 110, 'SHIELDED', '#7dd3fc', 13);
+      return;
+    }
     f.hp = Math.max(0, f.hp - dmg);
     this.game.screenShake = Math.max(this.game.screenShake, 0.14);
     const bx = side === 'left' ? LEFT_BASE_X + BASE_WIDTH : RIGHT_BASE_X;
@@ -1390,7 +1612,20 @@ export class GameEngine {
     this.game.stats.topUnitDamage = Math.round(bestDmg);
     this.game.stats.boothControlSec = Math.round(this.game.booth.leftControlSec);
 
-    if (winnerSide === 'left') {
+    if (this.game.gameMode === 'endless') {
+      const wavesCleared = Math.max(0, this.game.stats.wavesCleared);
+      const result = recordEndlessRun(
+        this.campaign,
+        wavesCleared,
+        this.game.stats.enemiesDefeated,
+        this.game.elapsed,
+        this.game.stats
+      );
+      this.campaign = result.next;
+      this.game.stats.isNewBestWave = result.isNewBestWave;
+      this.game.stats.newlyUnlockedAchievements = result.newlyUnlockedAchievements;
+      this.audio.speakMeme('rahul', pickLine(MEME_LINES.rahul.victory), true);
+    } else if (winnerSide === 'left') {
       const result = recordCampaignVictory(
         this.campaign,
         this.game.difficulty,
@@ -1893,9 +2128,13 @@ export class GameEngine {
       const impactMoment =
         h.ultType === 'lightning'
           ? h.duration * 0.22
-          : h.ultType === 'drone_lasers' || h.ultType === 'alien_invasion'
-            ? h.duration * 0.52
-            : h.duration * 0.92;
+          : h.ultType === 'alien_invasion'
+            ? h.duration * 0.26
+            : h.ultType === 'drone_lasers'
+              ? h.duration * 0.28
+              : h.ultType === 'orbital_railgun'
+                ? h.duration * 0.52
+                : h.duration * 0.6;
 
       if (!h.impacted && activeTime >= impactMoment) {
         h.impacted = true;
@@ -2066,6 +2305,8 @@ export class GameEngine {
       phase,
       winner: this.game.winner,
       difficulty: this.game.difficulty,
+      gameMode: this.game.gameMode,
+      waveNumber: this.game.waveNumber,
       gameSpeed: this.game.gameSpeed,
       cameraPreset: this.game.cameraPreset,
       elapsed: this.game.elapsed,
@@ -2094,6 +2335,9 @@ export class GameEngine {
       heroMaxCooldown: L.heroMaxCooldown,
       heroActiveTime: activeLeftHero?.heroTimer ?? 0,
       heroActiveMax: activeLeftHero?.heroMaxTimer ?? HERO_ACTIVE_DURATION,
+      heroStar: L.heroStar,
+      heroMode: L.heroMode,
+      heroUpgradeCost: getHeroUpgradeCost(L.heroStar, L.age),
       boothOwner: this.game.booth.owner,
       boothProgress: this.game.booth.progress,
       boothContested: this.game.booth.contested,
@@ -2200,7 +2444,11 @@ export class GameEngine {
       this.updateFactionEconomyAndQueue(this.game.left, simDt);
       this.updateFactionEconomyAndQueue(this.game.right, simDt);
       this.updateElectionEvents(simDt);
-      this.updateAI(simDt);
+      if (this.game.gameMode === 'endless') {
+        this.updateEndlessWaves(simDt);
+      } else {
+        this.updateAI(simDt);
+      }
       this.updatePollingBooth(simDt);
       combatLevel = this.updateUnits(simDt);
       this.updateProjectiles(simDt);

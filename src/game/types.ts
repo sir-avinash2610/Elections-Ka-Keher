@@ -17,8 +17,10 @@ export type AchievementId =
   | 'booth_master'
   | 'speed_runner'
   | 'ult_master';
+export type HeroMode = 'melee' | 'archery';
 export type ProjectileType =
   | 'paper'
+  | 'arrow'
   | 'tea'
   | 'flyer'
   | 'sonic'
@@ -32,6 +34,7 @@ export type ProjectileType =
   | 'antimatter';
 
 export type Difficulty = 'normal' | 'hard' | 'impossible';
+export type GameMode = 'campaign' | 'endless';
 export type GameSpeed = 1 | 2 | 3;
 export type WeatherType = 'dust' | 'embers' | 'breeze' | 'rain' | 'neon' | 'starlight';
 
@@ -139,6 +142,8 @@ export interface FactionState {
   hp: number;
   maxHp: number;
   unitStars: [number, number, number, number];
+  heroStar: number;
+  heroMode: HeroMode;
   slotsUnlocked: [boolean, boolean, boolean, boolean];
   turrets: [TurretState | null, TurretState | null, TurretState | null, TurretState | null];
   queue: QueueItem[];
@@ -170,6 +175,7 @@ export interface UnitEntity {
   isSpecial: boolean;
   isHero?: boolean;
   heroId?: CharacterId;
+  heroMode?: HeroMode;
   heroTimer?: number;
   heroMaxTimer?: number;
   auraRadius?: number;
@@ -385,6 +391,9 @@ export interface CampaignProgress {
   currentStreak: number;
   bestStreak: number;
   unlockedAchievements: AchievementId[];
+  endlessBestWave: number;
+  endlessBestKills: number;
+  endlessBestTime: number;
 }
 
 export interface MatchStats {
@@ -398,6 +407,8 @@ export interface MatchStats {
   topUnitName: string;
   topUnitDamage: number;
   isNewBestTime: boolean;
+  isNewBestWave: boolean;
+  wavesCleared: number;
   newlyUnlockedLabel: string | null;
   newlyUnlockedAchievements: string[];
 }
@@ -419,6 +430,11 @@ export interface GameWorldState {
   over: boolean;
   winner: Side | null;
   difficulty: Difficulty;
+  gameMode: GameMode;
+  waveNumber: number;
+  waveTimer: number;
+  waveSpawnRemaining: number;
+  waveSpawnTick: number;
   gameSpeed: GameSpeed;
   cameraPreset: CameraPreset;
   elapsed: number;
@@ -459,6 +475,8 @@ export interface HudSnapshot {
   phase: 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'COLLAPSING' | 'GAME_OVER';
   winner: Side | null;
   difficulty: Difficulty;
+  gameMode: GameMode;
+  waveNumber: number;
   gameSpeed: GameSpeed;
   cameraPreset: CameraPreset;
   elapsed: number;
@@ -487,6 +505,9 @@ export interface HudSnapshot {
   heroMaxCooldown: number;
   heroActiveTime: number;
   heroActiveMax: number;
+  heroStar: number;
+  heroMode: HeroMode;
+  heroUpgradeCost: number | null;
   boothOwner: Side | null;
   boothProgress: number;
   boothContested: boolean;

@@ -4,8 +4,10 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Crosshair,
   Crown,
   Flag,
+  HelpCircle,
   Lock,
   MessageSquare,
   MessageSquareOff,
@@ -16,14 +18,22 @@ import {
   Shield,
   SlidersHorizontal,
   Star,
+  Swords,
   Volume2,
   VolumeX,
   Wrench,
   Zap,
 } from 'lucide-react';
-import { formatTime, getStarStatMultiplier, getUnitUpgradeCost, SLOT_UNLOCK_COSTS } from '../game/config';
+import {
+  formatTime,
+  getHeroModeStats,
+  getStarStatMultiplier,
+  getUnitUpgradeCost,
+  MODI_HERO_DEF,
+  SLOT_UNLOCK_COSTS,
+} from '../game/config';
 import { getRoleCounterLabel, getUnitRole } from '../game/storage';
-import { CameraPreset, GameSpeed, HudSnapshot, MemeToast } from '../game/types';
+import { CameraPreset, GameSpeed, HeroMode, HudSnapshot, MemeToast } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -39,8 +49,11 @@ interface GameHudProps {
   onTurretSell: () => void;
   onTriggerUltimate: () => void;
   onTriggerHeroDrop: () => void;
+  onSetHeroMode: (mode: HeroMode) => void;
+  onUpgradeHero: () => void;
   onSetCameraPreset: (preset: CameraPreset) => void;
   onOpenSoundDrawer: () => void;
+  onOpenTips: () => void;
   onSetSpeed: (speed: GameSpeed) => void;
   onToggleMusic: () => void;
   onToggleVoice: () => void;
@@ -93,8 +106,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTurretSell,
   onTriggerUltimate,
   onTriggerHeroDrop,
+  onSetHeroMode,
+  onUpgradeHero,
   onSetCameraPreset,
   onOpenSoundDrawer,
+  onOpenTips,
   onSetSpeed,
   onToggleMusic,
   onToggleVoice,
@@ -104,6 +120,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 }) => {
   const [goldPop, setGoldPop] = useState(false);
   const [turretsOpen, setTurretsOpen] = useState(false);
+  const [heroMenuOpen, setHeroMenuOpen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const prevGoldRef = useRef(hud.gold);
   const draggingMiniRef = useRef(false);
@@ -191,6 +208,15 @@ export const GameHud: React.FC<GameHudProps> = ({
   const canRepair =
     hud.repairCooldown <= 0 && hud.leftHp < hud.leftMaxHp && hud.gold >= hud.repairCost;
 
+  const canUpgradeHero = hud.heroUpgradeCost !== null && hud.gold >= hud.heroUpgradeCost;
+  const heroMeleeStats = getHeroModeStats(MODI_HERO_DEF, 'melee', hud.age, hud.heroStar, 0.58, 1);
+  const heroArcheryStats = getHeroModeStats(MODI_HERO_DEF, 'archery', hud.age, hud.heroStar, 0.58, 1);
+  const heroCurrentStats = hud.heroMode === 'archery' ? heroArcheryStats : heroMeleeStats;
+  const heroNextStats =
+    hud.heroStar < 3
+      ? getHeroModeStats(MODI_HERO_DEF, hud.heroMode, hud.age, hud.heroStar + 1, 0.58, 1)
+      : null;
+
   const ultReady = hud.ultCooldown <= 0;
   const ultPct = ultReady
     ? 1
@@ -228,7 +254,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         <header className="safe-top safe-inset-x pointer-events-none fixed z-20 flex items-center justify-between gap-2 short:gap-1 max-[1024px]:gap-1">
           {/* LEFT: Gold, XP, Era & Evolve */}
           <div
-            className={`pointer-events-auto flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs max-[1024px]:gap-1.5 max-[1024px]:px-2 max-[1024px]:py-1 max-[1024px]:text-[11px] short:gap-1 short:rounded-lg short:px-1.5 short:py-0.5 short:text-[10px] ${eraPanelClass}`}
+            className={`pointer-events-auto flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs max-[1024px]:gap-1.5 max-[1024px]:px-2 max-[1024px]:py-1 max-[1024px]:text-[11px] short:gap-1 short:rounded-lg short:px-1.5 short:py-0.5 short:text-[10px] max-[740px]:short:px-1 ${eraPanelClass}`}
           >
             <div
               className={`inline-flex items-center gap-1 font-extrabold text-amber-300 transition-transform duration-150 short:gap-0.5 short:text-[11px] ${
@@ -313,20 +339,27 @@ export const GameHud: React.FC<GameHudProps> = ({
                 height={20}
                 onPointerDown={handleMinimapPointerDown}
                 aria-label="Battlefield minimap. Drag to pan camera."
-                className="h-[20px] w-[176px] cursor-pointer touch-none rounded border border-white/15 bg-black/80 max-[1279px]:w-[128px] max-[1024px]:w-[92px] max-[760px]:w-[64px] short:h-[18px] max-[760px]:short:w-[50px] min-[760px]:max-[1024px]:short:w-[82px]"
+                className="h-[20px] w-[176px] cursor-pointer touch-none rounded border border-white/15 bg-black/80 max-[1279px]:w-[128px] max-[1024px]:w-[92px] max-[760px]:w-[64px] short:h-[18px] max-[760px]:short:w-[44px] min-[760px]:max-[1024px]:short:w-[82px]"
               />
             </div>
 
             {/* Rahul Base HP */}
-            <div className="flex items-center gap-1.5 max-[1024px]:gap-1">
+            <div
+              className="flex items-center gap-1.5 max-[1024px]:gap-1"
+              title={hud.gameMode === 'endless' ? 'Shielded Endless Base' : undefined}
+            >
               <span className="font-mono-num hidden w-9 text-[10px] font-semibold text-teal-100 min-[820px]:inline max-[1024px]:w-7 max-[1024px]:text-[9px] short:text-[9px]">
-                {hud.rightHp}
+                {hud.gameMode === 'endless' ? '∞' : hud.rightHp}
               </span>
               <div className="h-2.5 w-20 overflow-hidden rounded-full bg-zinc-800 max-[1279px]:w-14 max-[1024px]:w-10 max-[760px]:w-7 short:h-2 max-[760px]:short:w-5">
-                <div
-                  className="ml-auto h-full bg-teal-400 transition-all duration-150"
-                  style={{ width: `${rightHpPct}%` }}
-                />
+                {hud.gameMode === 'endless' ? (
+                  <div className="h-full w-full bg-gradient-to-r from-cyan-400 via-sky-300 to-fuchsia-400 opacity-90" />
+                ) : (
+                  <div
+                    className="ml-auto h-full bg-teal-400 transition-all duration-150"
+                    style={{ width: `${rightHpPct}%` }}
+                  />
+                )}
               </div>
               <span className="whitespace-nowrap text-[10px] font-extrabold text-teal-300 max-[740px]:text-[8px] short:text-[8px]">
                 RAHUL
@@ -361,11 +394,21 @@ export const GameHud: React.FC<GameHudProps> = ({
                   : `${Math.round(Math.abs(hud.boothProgress) * 100)}%`}
               </span>
             </span>
+
+            {/* Endless Wave Counter */}
+            {hud.gameMode === 'endless' && (
+              <span
+                title={`Endless Survival Wave ${hud.waveNumber}`}
+                className="font-mono-num inline-flex shrink-0 items-center whitespace-nowrap border-l border-white/10 pl-1.5 text-[10px] font-extrabold text-fuchsia-300 max-[760px]:text-[9px] short:text-[9.5px]"
+              >
+                W{hud.waveNumber}
+              </span>
+            )}
           </div>
 
           {/* RIGHT: Timer, Speed, Compact Icon Controls (every icon visible!) */}
           <div
-            className={`pointer-events-auto flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1 max-[1024px]:gap-0.5 max-[1024px]:px-1.5 short:gap-0.5 short:rounded-lg short:px-1 short:py-0.5 ${eraPanelClass}`}
+            className={`pointer-events-auto flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1 max-[1024px]:gap-0.5 max-[1024px]:px-1.5 short:gap-0.5 short:rounded-lg short:px-1 short:py-0.5 max-[740px]:short:gap-0 max-[740px]:short:px-0.5 ${eraPanelClass}`}
           >
             <span className="font-mono-num hidden px-1.5 text-[11px] font-semibold text-amber-100/85 min-[1024px]:inline short:px-1 short:text-[10px]">
               {formatTime(hud.elapsed)}
@@ -405,11 +448,11 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onToggleMusic}
               title="Music [M]"
               aria-label="Toggle music"
-              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-1 ${
+              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px] ${
                 hud.musicMuted ? 'text-zinc-500' : 'text-emerald-300'
               }`}
             >
-              <Music className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+              <Music className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
             </button>
 
             <button
@@ -417,14 +460,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onToggleVoice}
               title="Character Quotes [V]"
               aria-label="Toggle quotes"
-              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-1 ${
+              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px] ${
                 hud.voiceMuted ? 'text-zinc-500' : 'text-fuchsia-300'
               }`}
             >
               {hud.voiceMuted ? (
-                <MessageSquareOff className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+                <MessageSquareOff className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
               ) : (
-                <MessageSquare className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+                <MessageSquare className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
               )}
             </button>
 
@@ -433,14 +476,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onToggleSfx}
               title="SFX"
               aria-label="Toggle sound effects"
-              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-1 ${
+              className={`cursor-pointer rounded-lg p-1.5 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px] ${
                 hud.sfxMuted ? 'text-zinc-500' : 'text-cyan-300'
               }`}
             >
               {hud.sfxMuted ? (
-                <VolumeX className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+                <VolumeX className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
               ) : (
-                <Volume2 className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+                <Volume2 className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
               )}
             </button>
 
@@ -449,9 +492,19 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onOpenSoundDrawer}
               title="Custom Audio Clips"
               aria-label="Open custom audio clips"
-              className="cursor-pointer rounded-lg p-1.5 text-amber-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-1"
+              className="cursor-pointer rounded-lg p-1.5 text-amber-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px]"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+              <SlidersHorizontal className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTips}
+              title="Quick Battle Tips"
+              aria-label="Open quick battle tips"
+              className="cursor-pointer rounded-lg p-1.5 text-sky-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px]"
+            >
+              <HelpCircle className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
             </button>
 
             <button
@@ -459,12 +512,12 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onTogglePause}
               title="Pause / Resume [P]"
               aria-label="Pause or resume"
-              className="cursor-pointer rounded-lg p-1.5 text-amber-200 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-1"
+              className="cursor-pointer rounded-lg p-1.5 text-amber-200 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px]"
             >
               {hud.phase === 'PAUSED' ? (
-                <Play className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+                <Play className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
               ) : (
-                <Pause className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+                <Pause className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
               )}
             </button>
 
@@ -473,9 +526,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onRestart}
               title="Restart Match"
               aria-label="Restart match"
-              className="cursor-pointer rounded-lg p-1.5 text-rose-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-1"
+              className="cursor-pointer rounded-lg p-1.5 text-rose-300 transition hover:bg-white/10 max-[1024px]:p-1 short:rounded-md short:p-1.5 max-[740px]:short:p-[3px]"
             >
-              <RotateCcw className="h-3.5 w-3.5 short:h-[18px] short:w-[18px]" />
+              <RotateCcw className="h-3.5 w-3.5 short:h-[18px] short:w-[18px] max-[740px]:short:h-[16px] max-[740px]:short:w-[16px]" />
             </button>
           </div>
         </header>
@@ -647,6 +700,87 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             )}
 
+            {/* Collapsible Hero Mode & Upgrade Popover Tray */}
+            {!dockCollapsed && heroMenuOpen && (
+              <div
+                className={`mb-1.5 flex max-w-[96vw] flex-nowrap items-center justify-center gap-2 overflow-x-auto rounded-xl border px-3 py-2 short:mb-1 short:gap-1.5 short:rounded-lg short:px-2 short:py-1 ${eraPanelClass}`}
+              >
+                <div className="flex shrink-0 items-center gap-1 rounded-lg bg-black/50 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onSetHeroMode('melee')}
+                    title="Melee Mode: Higher HP & DMG, Close Range"
+                    className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-extrabold transition short:px-2 short:py-0.5 short:text-[10px] ${
+                      hud.heroMode === 'melee'
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950'
+                        : 'text-zinc-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <Swords className="h-3.5 w-3.5 short:h-3 short:w-3" />
+                    <span>Melee</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSetHeroMode('archery')}
+                    title="Archery Mode: Long Range & Longer Duration, Lighter HP"
+                    className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-extrabold transition short:px-2 short:py-0.5 short:text-[10px] ${
+                      hud.heroMode === 'archery'
+                        ? 'bg-gradient-to-r from-sky-400 to-cyan-500 text-stone-950'
+                        : 'text-zinc-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <Crosshair className="h-3.5 w-3.5 short:h-3 short:w-3" />
+                    <span>Archery</span>
+                  </button>
+                </div>
+
+                <div className="font-mono-num flex shrink-0 items-center gap-2 whitespace-nowrap border-l border-white/10 pl-2 text-[10px] font-bold text-zinc-200 short:gap-1.5 short:pl-1.5 short:text-[9.5px]">
+                  <span className="text-emerald-300">
+                    HP {heroCurrentStats.def.hp}
+                    {heroNextStats && (
+                      <span className="text-emerald-400/75">→{heroNextStats.def.hp}</span>
+                    )}
+                  </span>
+                  <span className="text-amber-300">
+                    DMG {heroCurrentStats.def.dmg}
+                    {heroNextStats && (
+                      <span className="text-amber-400/75">→{heroNextStats.def.dmg}</span>
+                    )}
+                  </span>
+                  <span className="text-sky-300">RNG {heroCurrentStats.def.range}</span>
+                  <span className="text-fuchsia-300">
+                    {heroCurrentStats.duration.toFixed(1).replace(/\.0$/, '')}s
+                    {heroNextStats && (
+                      <span className="text-fuchsia-400/75">
+                        →{heroNextStats.duration.toFixed(1).replace(/\.0$/, '')}s
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onUpgradeHero}
+                  disabled={!canUpgradeHero}
+                  title="Upgrade Hero Attack, Health & Duration"
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition short:px-2 short:py-0.5 short:text-[10px] ${
+                    hud.heroUpgradeCost === null
+                      ? 'cursor-default bg-amber-950/75 text-amber-200'
+                      : canUpgradeHero
+                        ? 'cursor-pointer bg-gradient-to-r from-amber-300 to-yellow-500 text-stone-950 hover:brightness-110'
+                        : 'cursor-not-allowed bg-zinc-800/80 text-zinc-500'
+                  }`}
+                >
+                  <Star className="h-3 w-3 fill-current" />
+                  <span className="font-mono-num">
+                    {hud.heroUpgradeCost === null
+                      ? 'Max ★3'
+                      : `Upgrade ★${hud.heroStar + 1} (${hud.heroUpgradeCost}g)`}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {/* Main Horizontal Dock (strictly single-row on landscape phones & tablets!) */}
             {!dockCollapsed && (
               <div
@@ -787,7 +921,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <div className="flex shrink-0 items-center gap-1.5 max-[1024px]:gap-1 short:gap-1">
                   <button
                     type="button"
-                    onClick={() => setTurretsOpen((o) => !o)}
+                    onClick={() => {
+                      setHeroMenuOpen(false);
+                      setTurretsOpen((o) => !o);
+                    }}
                     title="Manage Base Turrets"
                     className={`inline-flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1.5 text-[10px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-1 short:rounded-lg short:px-2 short:py-1.5 short:text-[9.5px] ${
                       turretsOpen
@@ -802,33 +939,65 @@ export const GameHud: React.FC<GameHudProps> = ({
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={onTriggerHeroDrop}
-                    disabled={hud.heroCooldown > 0}
-                    title="Drop Modi Champion [H] (+25% Rally Aura)"
-                    className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1.5 text-[10px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-1 short:rounded-lg short:px-2 short:py-1.5 short:text-[9.5px] ${
-                      hud.heroActiveTime > 0
-                        ? 'border-amber-200 bg-amber-400 text-stone-950'
-                        : hud.heroCooldown <= 0
-                          ? 'cursor-pointer border-amber-300/70 bg-gradient-to-b from-amber-500 to-orange-700 text-white hover:brightness-110'
-                          : 'cursor-not-allowed border-white/10 bg-black/45 text-zinc-500'
-                    }`}
-                  >
-                    <Crown className="h-4 w-4 short:h-5 short:w-5" />
-                    <span className="font-mono-num whitespace-nowrap">
-                      {hud.heroActiveTime > 0 ? (
-                        `${Math.ceil(hud.heroActiveTime)}s`
-                      ) : hud.heroCooldown <= 0 ? (
-                        <>
-                          <span>Hero</span>
-                          <span className="hidden xl:inline"> [H]</span>
-                        </>
-                      ) : (
-                        `${Math.ceil(hud.heroCooldown)}s`
-                      )}
-                    </span>
-                  </button>
+                  <div className="flex flex-col gap-0.5">
+                    <button
+                      type="button"
+                      onClick={onTriggerHeroDrop}
+                      disabled={hud.heroCooldown > 0}
+                      title={`Drop Modi Champion [H] (${hud.heroMode === 'archery' ? 'Archery' : 'Melee'} Mode, ★${hud.heroStar})`}
+                      className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-1 text-[10px] font-extrabold transition max-[1024px]:px-2 max-[1024px]:py-0.5 short:rounded-lg short:px-2 short:py-1 short:text-[9.5px] ${
+                        hud.heroActiveTime > 0
+                          ? 'border-amber-200 bg-amber-400 text-stone-950'
+                          : hud.heroCooldown <= 0
+                            ? hud.heroMode === 'archery'
+                              ? 'cursor-pointer border-sky-300/80 bg-gradient-to-b from-sky-500 to-cyan-700 text-white hover:brightness-110'
+                              : 'cursor-pointer border-amber-300/70 bg-gradient-to-b from-amber-500 to-orange-700 text-white hover:brightness-110'
+                            : 'cursor-not-allowed border-white/10 bg-black/45 text-zinc-500'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-0.5">
+                        <Crown className="h-3.5 w-3.5 short:h-4 short:w-4" />
+                        {hud.heroMode === 'archery' ? (
+                          <Crosshair className="h-3 w-3 opacity-90 short:h-3.5 short:w-3.5" />
+                        ) : (
+                          <Swords className="h-3 w-3 opacity-90 short:h-3.5 short:w-3.5" />
+                        )}
+                      </span>
+                      <span className="font-mono-num whitespace-nowrap leading-none">
+                        {hud.heroActiveTime > 0 ? (
+                          `${Math.ceil(hud.heroActiveTime)}s`
+                        ) : hud.heroCooldown <= 0 ? (
+                          <>
+                            <span>Hero</span>
+                            <span className="hidden xl:inline"> [H]</span>
+                          </>
+                        ) : (
+                          `${Math.ceil(hud.heroCooldown)}s`
+                        )}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTurretsOpen(false);
+                        setHeroMenuOpen((o) => !o);
+                      }}
+                      title="Switch Hero Mode [G] & Upgrade Hero"
+                      className={`inline-flex cursor-pointer items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9px] font-extrabold transition short:px-1 short:py-0.5 short:text-[8.5px] ${
+                        heroMenuOpen
+                          ? 'bg-sky-400 text-stone-950'
+                          : canUpgradeHero
+                            ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                            : 'bg-white/10 text-amber-200 hover:bg-white/20'
+                      }`}
+                    >
+                      <Star className="h-2.5 w-2.5 shrink-0 fill-current" />
+                      <span className="font-mono-num whitespace-nowrap">
+                        {hud.heroStar} {hud.heroMode === 'archery' ? 'Bow' : 'Mel'}
+                      </span>
+                    </button>
+                  </div>
 
                   <button
                     type="button"

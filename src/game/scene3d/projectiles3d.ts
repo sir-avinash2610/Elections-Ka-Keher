@@ -134,11 +134,18 @@ export class Projectile3DManager {
     } else {
       // Velocity-oriented spear / arrow / scroll dart
       const shaft = new THREE.Mesh(this.spearShaftGeo, this.woodMat);
-      const tip = new THREE.Mesh(this.spearTipGeo, p.type === 'scroll' ? this.getColorMat('tip', p.color, false) : this.steelMat);
-      tip.position.x = 0.56;
+      const isHeroArrow = p.type === 'arrow';
+      const tipMat = isHeroArrow
+        ? this.getColorMat('arrowTip', '#fde047', true)
+        : p.type === 'scroll'
+          ? this.getColorMat('tip', p.color, false)
+          : this.steelMat;
+      const tip = new THREE.Mesh(this.spearTipGeo, tipMat);
+      tip.position.x = isHeroArrow ? 0.6 : 0.56;
+      if (isHeroArrow) tip.scale.set(1.25, 0.9, 0.9);
       const fletch = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, 0.14, 0.03),
-        this.getColorMat('fletch', p.color, false)
+        new THREE.BoxGeometry(isHeroArrow ? 0.28 : 0.22, isHeroArrow ? 0.16 : 0.14, 0.03),
+        this.getColorMat('fletch', isHeroArrow ? '#f59e0b' : p.color, false)
       );
       fletch.position.x = -0.44;
       group.add(shaft, tip, fletch);

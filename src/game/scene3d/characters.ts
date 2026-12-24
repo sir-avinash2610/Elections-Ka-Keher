@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterId, TroopPaletteDef, UnitEntity } from '../types';
+import { CharacterId, HeroMode, TroopPaletteDef, UnitEntity } from '../types';
 import { ProceduralTexturePack } from './textures';
 
 export interface WheelRef {
@@ -34,6 +34,8 @@ export interface CharacterRig {
   runStyle: 'sprint' | 'march' | 'stomp' | 'wheel' | 'hover';
   attackStyle: 'smash' | 'cleave' | 'jab' | 'bow' | 'sling' | 'rifle' | 'cannon';
   baseScale: number;
+  heroMode?: HeroMode;
+  starLevel: number;
 }
 
 function makeMat(
@@ -596,7 +598,8 @@ export function buildUnitRig(
     kind = 'humanoid';
     const isMelee = unit.def.class === 'melee';
     runStyle = unit.isSpecial ? 'sprint' : isMelee ? 'sprint' : unit.def.class === 'heavy' ? 'stomp' : 'march';
-    if (style === 'club' || style === 'lathi' || style === 'guard' || style === 'anchor') attackStyle = 'smash';
+    if (unit.isHero && unit.heroMode === 'archery') attackStyle = 'bow';
+    else if (style === 'club' || style === 'lathi' || style === 'guard' || style === 'anchor') attackStyle = 'smash';
     else if (style === 'spear' || style === 'pikeman') attackStyle = 'jab';
     else if (style === 'archer') attackStyle = 'bow';
     else if (style === 'slinger' || style === 'brewer' || style === 'spice' || style === 'chaiwala') attackStyle = 'sling';
@@ -730,7 +733,12 @@ export function buildUnitRig(
     leftArm = new THREE.Group();
     leftArm.position.set(0, 1.42, -0.34);
     addPart(leftArm, new THREE.BoxGeometry(0.18, 0.56, 0.18), pMat, 0, -0.24, 0);
-    if (style === 'guard' || style === 'paladin' || unit.def.class === 'heavy') {
+    if (unit.isHero && unit.heroMode === 'archery') {
+      // Quiver silhouette angled behind back shoulder for Hero Archery mode
+      addPart(body, new THREE.CylinderGeometry(0.11, 0.08, 0.72, 6), makeMat(0x78350f, 0.75), -dir * 0.28, 1.38, -0.26).rotation.z =
+        dir * 0.35;
+      addPart(body, new THREE.BoxGeometry(0.14, 0.16, 0.04), goldMat, -dir * 0.38, 1.72, -0.26);
+    } else if (style === 'guard' || style === 'paladin' || unit.def.class === 'heavy') {
       addPart(leftArm, new THREE.BoxGeometry(0.1, 0.72, 0.56), unit.age >= 6 ? glowMat : goldMat, dir * 0.24, -0.22, -0.08);
     }
     body.add(leftArm);
@@ -756,6 +764,22 @@ export function buildUnitRig(
     } else if (style === 'club' || style === 'lathi') {
       addPart(rightArm, new THREE.CylinderGeometry(0.09 * wScale, 0.04, 0.92 * wScale, 6), makeMat(0x78350f), dir * 0.24, -0.08, 0).rotation.z =
         -dir * 0.4;
+    } else if (unit.isHero && unit.heroMode === 'archery') {
+      // Golden-trimmed Recurve Bow + Bowstring + Notched Arrow!
+      const bow = addPart(
+        rightArm,
+        new THREE.TorusGeometry(0.56, 0.048, 8, 18, Math.PI),
+        unit.starLevel >= 3 ? goldMat : makeMat(0x92400e, 0.45, 0.25),
+        dir * 0.36,
+        -0.16,
+        0
+      );
+      bow.rotation.z = (-dir * Math.PI) / 2;
+      addPart(rightArm, new THREE.CylinderGeometry(0.012, 0.012, 1.12, 5), makeMat(0xfef3c7, 0.3), dir * 0.36, -0.16, 0);
+      addPart(rightArm, new THREE.CylinderGeometry(0.022, 0.022, 0.88, 6), goldMat, dir * 0.62, -0.16, 0).rotation.z =
+        (-dir * Math.PI) / 2;
+      addPart(rightArm, new THREE.ConeGeometry(0.06, 0.18, 6), glowMat, dir * 1.08, -0.16, 0).rotation.z =
+        (-dir * Math.PI) / 2;
     } else if (style === 'archer') {
       const bow = addPart(rightArm, new THREE.TorusGeometry(0.42, 0.035, 6, 12, Math.PI), makeMat(0x78350f), dir * 0.38, -0.18, 0);
       bow.rotation.z = -dir * Math.PI / 2;
@@ -901,6 +925,8 @@ export function buildUnitRig(
     runStyle,
     attackStyle,
     baseScale,
+    heroMode: unit.heroMode,
+    starLevel: unit.starLevel,
   };
 }
 

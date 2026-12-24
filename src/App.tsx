@@ -1,22 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CampaignSkinsModal } from './components/CampaignSkinsModal';
+import { FirstMatchTips } from './components/FirstMatchTips';
 import { GameHud } from './components/GameHud';
 import { GameOverlayModal } from './components/GameOverlayModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { RotatePromptOverlay } from './components/RotatePromptOverlay';
 import { SoundDrawerModal } from './components/SoundDrawerModal';
-import { AGES, getRepairCost, HERO_ACTIVE_DURATION, HERO_DROP_COOLDOWN } from './game/config';
+import { AGES, getHeroUpgradeCost, getRepairCost, HERO_ACTIVE_DURATION, HERO_DROP_COOLDOWN } from './game/config';
 import { GameEngine } from './game/engine';
 import { loadCampaignProgress } from './game/storage';
 import {
   BannerId,
   CameraPreset,
   Difficulty,
+  GameMode,
   GameSpeed,
+  HeroMode,
   HudSnapshot,
   MemeToast,
   PaletteId,
 } from './game/types';
+
+const TIPS_STORAGE_KEY = 'age_of_elections_tips_done';
 
 function shouldShowRotatePrompt(): boolean {
   if (typeof window === 'undefined') return false;
@@ -62,6 +67,8 @@ const INITIAL_HUD: HudSnapshot = {
   phase: 'TITLE_MENU',
   winner: null,
   difficulty: 'normal',
+  gameMode: 'campaign',
+  waveNumber: 0,
   gameSpeed: 1,
   cameraPreset: 'manual',
   elapsed: 0,
@@ -90,6 +97,9 @@ const INITIAL_HUD: HudSnapshot = {
   heroMaxCooldown: HERO_DROP_COOLDOWN,
   heroActiveTime: 0,
   heroActiveMax: HERO_ACTIVE_DURATION,
+  heroStar: 1,
+  heroMode: 'melee',
+  heroUpgradeCost: getHeroUpgradeCost(1, 0),
   boothOwner: null,
   boothProgress: 0,
   boothContested: false,
@@ -109,6 +119,8 @@ const INITIAL_HUD: HudSnapshot = {
     topUnitName: '—',
     topUnitDamage: 0,
     isNewBestTime: false,
+    isNewBestWave: false,
+    wavesCleared: 0,
     newlyUnlockedLabel: null,
     newlyUnlockedAchievements: [],
   },
@@ -130,6 +142,8 @@ export default function App() {
   const [memeToast, setMemeToast] = useState<MemeToast | null>(null);
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
   const [campaignModalOpen, setCampaignModalOpen] = useState(false);
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const pausedByTipsRef = useRef(false);
   const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() => shouldShowRotatePrompt());
 
   useEffect(() => {
@@ -177,6 +191,7 @@ export default function App() {
       else if (e.key === '4') engine.queuePlayerUnit(3);
       else if (lower === 'e') engine.evolvePlayerAge();
       else if (lower === 'h') engine.triggerLeftHeroDrop();
+      else if (lower === 'g') engine.togglePlayerHeroMode();
       else if (lower === 'q') engine.triggerLeftUltimate();
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -257,6 +272,14 @@ export default function App() {
     engineRef.current?.triggerLeftHeroDrop();
   }, []);
 
+  const handleSetHeroMode = useCallback((mode: HeroMode) => {
+    engineRef.current?.setPlayerHeroMode(mode);
+  }, []);
+
+  const handleUpgradeHero = useCallback(() => {
+    engineRef.current?.upgradePlayerHero();
+  }, []);
+
   const handleSetCameraPreset = useCallback((preset: CameraPreset) => {
     engineRef.current?.setCameraPreset(preset);
   }, []);
@@ -283,6 +306,33 @@ export default function App() {
 
   const handleSelectDifficulty = useCallback((diff: Difficulty) => {
     engineRef.current?.setDifficulty(diff);
+  }, []);
+
+  const handleSelectMode = useCallback((mode: GameMode) => {
+    engineRef.current?.setGameMode(mode);
+  }, []);
+
+  const handleOpenTips = useCallback(() => {
+    if (hud.phase === 'PLAYING') {
+      pausedByTipsRef.current = true;
+      engineRef.current?.setPaused(true);
+    } else {
+      pausedByTipsRef.current = false;
+    }
+    setTipsOpen(true);
+  }, [hud.phase]);
+
+  const handleCloseTips = useCallback(() => {
+    try {
+      localStorage.setItem(TIPS_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors (private browsing/quota).
+    }
+    setTipsOpen(false);
+    if (pausedByTipsRef.current) {
+      pausedByTipsRef.current = false;
+      engineRef.current?.setPaused(false);
+    }
   }, []);
 
   const handleToggleMusic = useCallback(() => {
@@ -313,6 +363,17 @@ export default function App() {
       void tryLockLandscape();
     }
     engineRef.current?.startNewGame();
+    let seenTips = false;
+    try {
+      seenTips = localStorage.getItem(TIPS_STORAGE_KEY) === '1';
+    } catch {
+      seenTips = true;
+    }
+    if (!seenTips) {
+      pausedByTipsRef.current = true;
+      engineRef.current?.setPaused(true);
+      setTipsOpen(true);
+    }
   }, []);
 
   return (
@@ -342,8 +403,11 @@ export default function App() {
         onTurretSell={handleTurretSell}
         onTriggerUltimate={handleTriggerUltimate}
         onTriggerHeroDrop={handleTriggerHeroDrop}
+        onSetHeroMode={handleSetHeroMode}
+        onUpgradeHero={handleUpgradeHero}
         onSetCameraPreset={handleSetCameraPreset}
         onOpenSoundDrawer={() => setSoundDrawerOpen(true)}
+        onOpenTips={handleOpenTips}
         onSetSpeed={handleSetSpeed}
         onToggleMusic={handleToggleMusic}
         onToggleVoice={handleToggleVoice}
@@ -355,10 +419,13 @@ export default function App() {
       <GameOverlayModal
         hud={hud}
         onSelectDifficulty={handleSelectDifficulty}
+        onSelectMode={handleSelectMode}
         onStartPlay={handleStartOrRestart}
         onOpenCampaign={() => setCampaignModalOpen(true)}
         onOpenSoundDrawer={() => setSoundDrawerOpen(true)}
       />
+
+      <FirstMatchTips open={tipsOpen} onClose={handleCloseTips} />
 
       <SoundDrawerModal
         open={soundDrawerOpen}

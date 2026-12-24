@@ -1,4 +1,4 @@
-import { AgeConfig, Difficulty, UnitDef } from './types';
+import { AgeConfig, Difficulty, HeroMode, UnitDef } from './types';
 
 export const WORLD_WIDTH = 2400;
 export const LEFT_BASE_X = 64;
@@ -91,6 +91,64 @@ export function getStarStatMultiplier(starLevel: number): { hp: number; dmg: num
   if (starLevel === 2) return { hp: 1.38, dmg: 1.35, speed: 1.05 };
   if (starLevel >= 3) return { hp: 1.88, dmg: 1.82, speed: 1.12 };
   return { hp: 1.0, dmg: 1.0, speed: 1.0 };
+}
+
+export function getHeroUpgradeCost(currentStar: number, ageIdx: number): number | null {
+  if (currentStar >= 3) return null;
+  const base = currentStar === 1 ? 260 : 520;
+  return base + ageIdx * 90;
+}
+
+export function getHeroStarMultiplier(starLevel: number): {
+  hp: number;
+  dmg: number;
+  durationBonus: number;
+} {
+  if (starLevel === 2) return { hp: 1.22, dmg: 1.2, durationBonus: 3 };
+  if (starLevel >= 3) return { hp: 1.46, dmg: 1.42, durationBonus: 6 };
+  return { hp: 1.0, dmg: 1.0, durationBonus: 0 };
+}
+
+export function getHeroModeStats(
+  baseDef: UnitDef,
+  mode: HeroMode,
+  ageIdx: number,
+  starLevel: number,
+  ageScaleRate = 0.58,
+  statMult = 1
+): { def: UnitDef; role: 'TANK' | 'RANGED'; duration: number } {
+  const starMult = getHeroStarMultiplier(starLevel);
+  const eraScale = (1 + ageIdx * ageScaleRate) * statMult;
+
+  if (mode === 'archery') {
+    const farthestTurretRange = AGES.reduce((mx, a) => Math.max(mx, a.turret.range), 0);
+    const archeryRange = farthestTurretRange + 40;
+    const def: UnitDef = {
+      ...baseDef,
+      class: 'ranged',
+      hp: Math.round(baseDef.hp * 0.78 * eraScale * starMult.hp),
+      dmg: Math.round(baseDef.dmg * 0.91 * eraScale * starMult.dmg),
+      speed: 90,
+      range: archeryRange,
+      rate: 1.32,
+      proj: 'arrow',
+      arc: true,
+    };
+    return { def, role: 'RANGED', duration: HERO_ACTIVE_DURATION + 3.5 + starMult.durationBonus };
+  }
+
+  const def: UnitDef = {
+    ...baseDef,
+    class: 'heavy',
+    hp: Math.round(baseDef.hp * 1.0 * eraScale * starMult.hp),
+    dmg: Math.round(baseDef.dmg * 1.06 * eraScale * starMult.dmg),
+    speed: 98,
+    range: 74,
+    rate: 1.35,
+    proj: undefined,
+    arc: false,
+  };
+  return { def, role: 'TANK', duration: HERO_ACTIVE_DURATION + starMult.durationBonus };
 }
 
 export function getRepairCost(ageIdx: number): number {

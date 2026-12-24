@@ -630,6 +630,12 @@ export class Battlefield3D {
     for (const u of game.units) {
       aliveIds.add(u.id);
       let rig = this.unitRigs.get(u.id);
+      if (rig && u.isHero && (rig.heroMode !== u.heroMode || rig.starLevel !== u.starLevel)) {
+        this.scene.remove(rig.root);
+        this.disposeGroup(rig.root);
+        this.unitRigs.delete(u.id);
+        rig = undefined;
+      }
       if (!rig) {
         rig = buildUnitRig(u, this.textures, paletteDef);
         this.scene.add(rig.root);

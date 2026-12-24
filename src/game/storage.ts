@@ -199,6 +199,9 @@ export function getDefaultCampaignProgress(): CampaignProgress {
     currentStreak: 0,
     bestStreak: 0,
     unlockedAchievements: legacyWins > 0 ? ['first_win'] : [],
+    endlessBestWave: 0,
+    endlessBestKills: 0,
+    endlessBestTime: 0,
   };
 }
 
@@ -233,6 +236,9 @@ export function loadCampaignProgress(): CampaignProgress {
       unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
         ? Array.from(new Set<AchievementId>(parsed.unlockedAchievements))
         : def.unlockedAchievements,
+      endlessBestWave: Number(parsed.endlessBestWave ?? 0) || 0,
+      endlessBestKills: Number(parsed.endlessBestKills ?? 0) || 0,
+      endlessBestTime: Number(parsed.endlessBestTime ?? 0) || 0,
     };
   } catch {
     return getDefaultCampaignProgress();
@@ -338,6 +344,9 @@ export function recordCampaignVictory(
     currentStreak: nextStreak,
     bestStreak: nextBestStreak,
     unlockedAchievements: Array.from(nextAchievements),
+    endlessBestWave: current.endlessBestWave || 0,
+    endlessBestKills: current.endlessBestKills || 0,
+    endlessBestTime: current.endlessBestTime || 0,
   };
   saveCampaignProgress(next);
 
@@ -375,4 +384,38 @@ export function recordCampaignDefeat(
   };
   saveCampaignProgress(next);
   return { next, newlyUnlockedAchievements: newAchNames };
+}
+
+export function recordEndlessRun(
+  current: CampaignProgress,
+  wavesCleared: number,
+  enemiesDefeated: number,
+  durationSec: number,
+  matchStats?: MatchStats
+): { next: CampaignProgress; isNewBestWave: boolean; newlyUnlockedAchievements: string[] } {
+  const prevBestWave = current.endlessBestWave || 0;
+  const isNewBestWave = wavesCleared > prevBestWave;
+  const nextAchievements = new Set<AchievementId>(current.unlockedAchievements);
+  const newAchNames: string[] = [];
+  const grantAch = (id: AchievementId) => {
+    if (!nextAchievements.has(id)) {
+      nextAchievements.add(id);
+      const def = ACHIEVEMENTS.find((a) => a.id === id);
+      if (def) newAchNames.push(def.title);
+    }
+  };
+  if (matchStats) {
+    if (matchStats.bossesDefeated >= 2) grantAch('boss_slayer');
+    if (matchStats.boothControlSec >= 60) grantAch('booth_master');
+    if (matchStats.ultKills >= 10) grantAch('ult_master');
+  }
+  const next: CampaignProgress = {
+    ...current,
+    endlessBestWave: Math.max(prevBestWave, wavesCleared),
+    endlessBestKills: Math.max(current.endlessBestKills || 0, enemiesDefeated),
+    endlessBestTime: Math.max(current.endlessBestTime || 0, durationSec),
+    unlockedAchievements: Array.from(nextAchievements),
+  };
+  saveCampaignProgress(next);
+  return { next, isNewBestWave, newlyUnlockedAchievements: newAchNames };
 }
