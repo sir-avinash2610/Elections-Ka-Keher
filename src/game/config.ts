@@ -1451,33 +1451,20 @@ export const MEDIA_MECH_DEF: UnitDef = {
 
 export const MEME_LINES = {
   modi: {
-    start: [
-      'Mitron! Aaj hoga asli muqabla!',
-      'Wah! Kya scene hai!',
-      'Bhaio aur behno, seat belt baandh lo!',
-    ],
-    evolve: [
-      'Wah! Kya scene hai! Naya Era shuru!',
-      'Sabka saath, sabka vikas!',
-      'Digital India, turbo mode ON!',
-    ],
-    turret: ['Ekdum mast suraksha!', 'Ab aayega maza, turret ready!', 'Chaukidar ready hai!'],
-    ult: ['Bhaiyon aur behno, super strike!', 'Wah! Kya scene hai!', 'Surgical strike incoming!'],
-    victory: ['Mitron, vijay bhava! Wah kya scene hai!'],
+    start: ['Bhaiyon behno!'],
+    heroDrop: ['Bhaiyon behno!'],
+    evolve: ['Wah kya scene hai!'],
+    turret: ['Wah kya scene hai!'],
+    ult: ['Bhaiyon behno!'],
+    victory: ['Wah kya scene hai!'],
   },
   rahul: {
-    evolve: ['Maza aaya! Next level unlock!', 'Aalu se sona nahi, XP se Era!', 'Exit poll galat tha!'],
-    ult: ['Khatam! Tata! Bye-bye!', 'Maza aaya! Bharat Yatra Surge!', 'Prime time strike!'],
-    heavy: ['Daro mat! March forward!', 'Maza aaya!', 'Full energy rally!'],
-    victory: ['Maza aaya! Khatam, tata, bye-bye!'],
+    heroDrop: ['Maza aaya!'],
+    evolve: ['Maza aaya!'],
+    ult: ['Khatam! Bye-bye! Tata! Good bye! Gaya!'],
+    heavy: ['Daro mat!'],
+    victory: ['Khatam! Bye-bye! Tata! Good bye! Gaya!'],
   },
-  kejriwal: [
-    'Sab mile hue hain ji!',
-    'Free Wi-Fi aur muffler power!',
-    'Jhaadu chalega, rasta saaf!',
-    'Odd-even lagao ji lane mein!',
-    'Bijli free, fight free!',
-  ],
 } as const;
 
 export function pickLine(arr: readonly string[]): string {

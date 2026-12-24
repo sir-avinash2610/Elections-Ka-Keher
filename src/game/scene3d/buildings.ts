@@ -460,6 +460,8 @@ export function buildPollingBooth(textures: ProceduralTexturePack): PollingBooth
     side: THREE.DoubleSide,
     depthTest: false,
     depthWrite: false,
+    transparent: true,
+    opacity: 1,
   });
   const progressFill = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.2), progressMat);
   progressFill.position.set(0, 4.0, -2.46);

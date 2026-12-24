@@ -34,6 +34,10 @@ export class AudioEngine {
   private modiDeathLoadFailed = false;
   private activeDeathAudios = new Set<HTMLAudioElement>();
 
+  // Preloaded real-world meme voice clips uploaded by user
+  private memeAudios = new Map<string, HTMLAudioElement>();
+  private activeMemeAudios = new Set<HTMLAudioElement>();
+
   // Custom user-uploaded clips persisted in IndexedDB
   private customClipUrls: Partial<Record<CustomAudioSlot, string>> = {};
   private customClipAudios: Partial<Record<CustomAudioSlot, HTMLAudioElement>> = {};
@@ -80,6 +84,25 @@ export class AudioEngine {
       } catch {
         this.modiDeathLoadFailed = true;
       }
+
+      const memeSources: Record<string, string> = {
+        'modi:Bhaiyon behno!': '/assets/aistudio/bhaiya_bheno_21eb1e10.m4a',
+        'modi:Wah kya scene hai!': '/assets/aistudio/modi_vah_kya_scene_21408e3d.m4a',
+        'rahul:Maza aaya!': '/assets/aistudio/maza_aaya_07441412.m4a',
+        'rahul:Daro mat!': '/assets/aistudio/daro_mat_11550afd.m4a',
+        'rahul:Khatam! Bye-bye! Tata! Good bye! Gaya!': '/assets/aistudio/khatam__bye_bye_2ea6fc17.m4a',
+      };
+      for (const [key, src] of Object.entries(memeSources)) {
+        try {
+          const el = new Audio(src);
+          el.preload = 'auto';
+          el.load();
+          this.memeAudios.set(key, el);
+        } catch {
+          // Ignore preload error on unsupported codec
+        }
+      }
+
       void this.reloadCustomClips();
     }
   }
@@ -206,7 +229,7 @@ export class AudioEngine {
   }
 
   public prewarmVoices(): void {
-    // AI voices disabled; dialogues render as text bubbles + SFX only.
+    // Real-world meme audio clips are preloaded at construction; no AI TTS voices used.
   }
 
   public stopActiveVoice(): void {
@@ -215,6 +238,11 @@ export class AudioEngine {
       el.currentTime = 0;
     }
     this.activeDeathAudios.clear();
+    for (const el of this.activeMemeAudios) {
+      el.pause();
+      el.currentTime = 0;
+    }
+    this.activeMemeAudios.clear();
   }
 
   public dispose(): void {
@@ -370,6 +398,10 @@ export class AudioEngine {
   }
 
   public speakMeme(character: CharacterId, text: string, priority = false): void {
+    const key = `${character}:${text}`;
+    const baseClip = this.memeAudios.get(key);
+    if (!baseClip) return;
+
     const nowMs = performance.now();
     if (!priority && nowMs - this.lastVoiceTime < 2800) return;
     this.lastVoiceTime = nowMs;
@@ -377,10 +409,27 @@ export class AudioEngine {
     if (this.voiceMuted) return;
     this.onMemeVisual(character, text);
 
-    // Subtle arcade pop SFX instead of AI-generated voices
-    if (priority) {
-      const pitch = character === 'modi' ? 520 : character === 'rahul' ? 620 : 700;
-      this.playSfxTone(pitch, 'sine', 0.08, 0.03, pitch * 1.18, 2600);
+    try {
+      // Keep at most 2 overlapping meme voices so real clips stay crystal clear
+      if (this.activeMemeAudios.size >= 2) {
+        const oldest = this.activeMemeAudios.values().next().value;
+        if (oldest) {
+          oldest.pause();
+          this.activeMemeAudios.delete(oldest);
+        }
+      }
+      const clone = baseClip.cloneNode(true) as HTMLAudioElement;
+      clone.volume = priority ? 0.68 : 0.56;
+      clone.currentTime = 0;
+      const cleanup = () => {
+        this.activeMemeAudios.delete(clone);
+      };
+      clone.addEventListener('ended', cleanup, { once: true });
+      clone.addEventListener('error', cleanup, { once: true });
+      this.activeMemeAudios.add(clone);
+      void clone.play().catch(cleanup);
+    } catch {
+      // Ignore autoplay/decode errors safely
     }
   }
 
@@ -449,6 +498,49 @@ export class AudioEngine {
 
   public explosion(): void {
     this.playSfxTone(115, 'sawtooth', 0.28, 0.08, 35, 650);
+  }
+
+  public lightningThunder(): void {
+    if (this.sfxMuted || !this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    // Sharp electric crack transient
+    if (this.noiseBuffer) {
+      const crack = this.ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(2200, now);
+      hp.frequency.exponentialRampToValueAtTime(380, now + 0.28);
+      hp.Q.value = 0.85;
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.0001, now);
+      cg.gain.linearRampToValueAtTime(0.24, now + 0.01);
+      cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+      crack.connect(hp);
+      hp.connect(cg);
+      cg.connect(this.sfxBus);
+      crack.start(now);
+      crack.stop(now + 0.36);
+
+      // Deep rolling thunder tail
+      const rumble = this.ctx.createBufferSource();
+      rumble.buffer = this.noiseBuffer;
+      rumble.loop = true;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(340, now + 0.04);
+      lp.frequency.exponentialRampToValueAtTime(95, now + 1.05);
+      const rg = this.ctx.createGain();
+      rg.gain.setValueAtTime(0.0001, now + 0.03);
+      rg.gain.linearRampToValueAtTime(0.18, now + 0.14);
+      rg.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+      rumble.connect(lp);
+      lp.connect(rg);
+      rg.connect(this.sfxBus);
+      rumble.start(now + 0.03);
+      rumble.stop(now + 1.18);
+    }
+    this.playSfxTone(92, 'sawtooth', 0.45, 0.075, 28, 280);
   }
 
   public heroDrop(): void {

@@ -457,7 +457,7 @@ export class GameEngine {
     };
     this.spawnHeroUnit('left', 'modi', scaledDef, f.age, dropX);
     this.audio.heroDrop();
-    this.audio.speakMeme('modi', 'Mitron! Frontline par entry!', true);
+    this.audio.speakMeme('modi', pickLine(MEME_LINES.modi.heroDrop), true);
     this.game.screenShake = Math.max(this.game.screenShake, 0.55);
     this.emitHud();
   }
@@ -480,7 +480,7 @@ export class GameEngine {
     };
     this.spawnHeroUnit('right', 'rahul', scaledDef, f.age, dropX);
     this.audio.heroDrop();
-    this.audio.speakMeme('rahul', 'Frontline Rally! Chalo!', true);
+    this.audio.speakMeme('rahul', pickLine(MEME_LINES.rahul.heroDrop), true);
   }
 
   private spawnHeroUnit(side: Side, heroId: CharacterId, def: UnitDef, ageIdx: number, dropX: number): void {
@@ -683,8 +683,8 @@ export class GameEngine {
       ultType: ageData.ultType,
       age: ageIdx,
       color: ageData.ultColor,
-      timer: 2.8,
-      duration: 2.8,
+      timer: ageData.ultType === 'lightning' ? 4.6 : 2.8,
+      duration: ageData.ultType === 'lightning' ? 4.6 : 2.8,
     });
 
     for (let i = 0; i < waveCount; i++) {
@@ -716,10 +716,10 @@ export class GameEngine {
         targetX,
         targetZ: (Math.random() - 0.5) * 2.2,
         startY: ageData.ultType === 'volcano' ? 24 : 21 + Math.random() * 5,
-        delay: i * 0.16,
+        delay: ageData.ultType === 'lightning' ? i * 0.24 : i * 0.16,
         duration:
           ageData.ultType === 'lightning'
-            ? 0.48
+            ? 1.18
             : ageData.ultType === 'drone_lasers' || ageData.ultType === 'alien_invasion'
               ? 1.15
               : 0.72 + Math.random() * 0.16,
@@ -875,11 +875,8 @@ export class GameEngine {
     if (this.game.difficulty === 'impossible' && rAge >= 2) {
       this.spawnUnitOnField('right', scaledDef, rAge, 2, true);
     }
-    if (!this.audio.playCustomClip('kejriwal')) {
-      this.audio.speakMeme('kejriwal', pickLine(MEME_LINES.kejriwal), false);
-    } else {
-      this.handleMemeVisual('kejriwal', pickLine(MEME_LINES.kejriwal));
-    }
+    // Play custom Kejriwal clip only if the user explicitly uploaded one (no made-up quotes)
+    this.audio.playCustomClip('kejriwal');
   }
 
   private spawnMiniBoss(): void {
@@ -1895,7 +1892,7 @@ export class GameEngine {
       const activeTime = h.elapsed - h.delay;
       const impactMoment =
         h.ultType === 'lightning'
-          ? 0.08
+          ? h.duration * 0.22
           : h.ultType === 'drone_lasers' || h.ultType === 'alien_invasion'
             ? h.duration * 0.52
             : h.duration * 0.92;
@@ -1912,8 +1909,14 @@ export class GameEngine {
           AGES[h.age].ultName,
           h.side === 'left'
         );
-        this.game.screenShake = Math.max(this.game.screenShake, 0.34);
-        this.audio.explosion();
+        this.game.screenShake = Math.max(this.game.screenShake, h.ultType === 'lightning' ? 0.45 : 0.34);
+        if (h.ultType === 'lightning') {
+          this.audio.lightningThunder();
+          this.addShockwave(h.targetX, this.groundY - 4, '#38bdf8', h.radius * 0.95);
+          this.spawnBurst(h.targetX, this.groundY - 10, '#e0f2fe', 16);
+        } else {
+          this.audio.explosion();
+        }
       }
       if (activeTime >= h.duration + 0.12) {
         this.game.skyHazards.splice(i, 1);

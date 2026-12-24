@@ -4,11 +4,25 @@ import { ProceduralTexturePack } from './textures';
 
 const WORLD_SCALE = 0.04;
 
+interface LightningParts {
+  boltPivot: THREE.Group;
+  coreMats: THREE.MeshBasicMaterial[];
+  sheathMats: THREE.MeshBasicMaterial[];
+  haloMats: THREE.MeshBasicMaterial[];
+  cloudGlow: THREE.Sprite;
+  impactGlow: THREE.Sprite;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  sparks: THREE.Mesh[];
+  sparkDirs: THREE.Vector3[];
+}
+
 interface ActiveHazardVisual {
   group: THREE.Group;
   beam?: THREE.Mesh;
   jet?: THREE.Group;
   ufo?: THREE.Group;
+  lightning?: LightningParts;
   ultType: SkyHazardEntity['ultType'];
 }
 
@@ -16,9 +30,10 @@ export class SkyUltimateManager {
   private group = new THREE.Group();
   private visuals = new Map<number, ActiveHazardVisual>();
   private textures: ProceduralTexturePack;
-  private flashLight = new THREE.PointLight(0xf97316, 0, 38, 1.5);
+  private flashLight = new THREE.PointLight(0xf97316, 0, 58, 1.35);
   private riftDisc: THREE.Mesh;
   private stormCanopy: THREE.Group;
+  private stormCloudMat!: THREE.MeshStandardMaterial;
 
   constructor(scene: THREE.Scene, textures: ProceduralTexturePack) {
     this.textures = textures;
@@ -42,16 +57,19 @@ export class SkyUltimateManager {
 
     // Dark thundercloud canopy for Era 3 Lightning Storm
     this.stormCanopy = new THREE.Group();
-    const cloudMat = new THREE.MeshStandardMaterial({
+    this.stormCloudMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.95,
       emissive: 0x0f172a,
-      emissiveIntensity: 0.6,
+      emissiveIntensity: 0.7,
     });
-    for (let i = 0; i < 14; i++) {
-      const c = new THREE.Mesh(new THREE.DodecahedronGeometry(3.8 + (i % 3) * 1.4, 0), cloudMat);
-      c.scale.set(1.5, 0.55, 1.2);
-      c.position.set(8 + i * 6.5, 18.5 + (i % 2) * 1.6, -1 + ((i % 3) - 1) * 3);
+    for (let i = 0; i < 16; i++) {
+      const c = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(4.0 + (i % 3) * 1.6, 1),
+        this.stormCloudMat
+      );
+      c.scale.set(1.65, 0.58, 1.25);
+      c.position.set(6 + i * 5.8, 19.2 + (i % 2) * 1.5, -1.2 + ((i % 3) - 1) * 3.1);
       this.stormCanopy.add(c);
     }
     this.stormCanopy.visible = false;
@@ -64,6 +82,7 @@ export class SkyUltimateManager {
     let beam: THREE.Mesh | undefined;
     let jet: THREE.Group | undefined;
     let ufo: THREE.Group | undefined;
+    let lightning: LightningParts | undefined;
 
     if (h.ultType === 'volcano') {
       // Jagged glowing molten obsidian meteor rock
@@ -111,33 +130,176 @@ export class SkyUltimateManager {
       halo.scale.setScalar(3.4 * scaleMult);
       g.add(halo);
     } else if (h.ultType === 'lightning') {
-      // Jagged vertical branching bolt!
+      // Realistic multi-layer forked lightning bolt anchored at cloud base for downward reveal!
+      const boltHeight = 20.5;
+      const boltPivot = new THREE.Group();
+      boltPivot.position.set(0, boltHeight, 0);
+      g.add(boltPivot);
+
+      const coreMats: THREE.MeshBasicMaterial[] = [];
+      const sheathMats: THREE.MeshBasicMaterial[] = [];
+      const haloMats: THREE.MeshBasicMaterial[] = [];
+
       const pts: THREE.Vector3[] = [];
-      const segments = 9;
+      const segments = 15;
       for (let i = 0; i <= segments; i++) {
-        const y = (1 - i / segments) * 19;
-        const jx = i === 0 || i === segments ? 0 : (Math.random() - 0.5) * 1.9;
-        const jz = i === 0 || i === segments ? 0 : (Math.random() - 0.5) * 1.2;
+        const frac = i / segments;
+        const y = -frac * boltHeight;
+        // Larger zig-zag in mid-sky, converging tightly onto ground impact target
+        const spread = i === 0 || i === segments ? 0 : Math.sin(frac * Math.PI) * 2.4;
+        const jx = (Math.random() - 0.5) * spread * 1.25;
+        const jz = (Math.random() - 0.5) * spread * 0.65;
         pts.push(new THREE.Vector3(jx, y, jz));
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const boltGeo = new THREE.TubeGeometry(curve, 18, 0.24 * scaleMult, 6, false);
-      const bolt = new THREE.Mesh(
-        boltGeo,
-        new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
-      );
-      g.add(bolt);
-      // Outer cyan aura sheath
-      const sheath = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 18, 0.48 * scaleMult, 6, false),
-        new THREE.MeshBasicMaterial({
+
+      const addBoltChannel = (points: THREE.Vector3[], coreR: number, tubularSegs: number) => {
+        const curve = new THREE.CatmullRomCurve3(points);
+        const coreMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 1,
+          depthWrite: false,
+        });
+        const coreMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(curve, tubularSegs, coreR * scaleMult, 6, false),
+          coreMat
+        );
+        coreMesh.renderOrder = 14;
+        boltPivot.add(coreMesh);
+        coreMats.push(coreMat);
+
+        const sheathMat = new THREE.MeshBasicMaterial({
           color: 0x38bdf8,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sheathMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(curve, tubularSegs, coreR * 2.4 * scaleMult, 6, false),
+          sheathMat
+        );
+        sheathMesh.renderOrder = 13;
+        boltPivot.add(sheathMesh);
+        sheathMats.push(sheathMat);
+
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: 0x818cf8,
+          transparent: true,
+          opacity: 0.34,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const haloMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(curve, tubularSegs, coreR * 4.5 * scaleMult, 6, false),
+          haloMat
+        );
+        haloMesh.renderOrder = 12;
+        boltPivot.add(haloMesh);
+        haloMats.push(haloMat);
+
+        return coreMesh;
+      };
+
+      // Primary sky-to-ground bolt channel
+      beam = addBoltChannel(pts, 0.2, 26);
+
+      // 4 natural forked side branches splitting outward & downward
+      const branchAnchors = [3, 5, 8, 11];
+      for (const anchorIdx of branchAnchors) {
+        const origin = pts[anchorIdx].clone();
+        const sideDir = Math.random() < 0.5 ? -1 : 1;
+        const bPts: THREE.Vector3[] = [origin];
+        const bLen = 3 + Math.floor(Math.random() * 2);
+        let cur = origin.clone();
+        for (let b = 1; b <= bLen; b++) {
+          cur = new THREE.Vector3(
+            cur.x + sideDir * (0.65 + Math.random() * 0.95),
+            cur.y - (1.2 + Math.random() * 1.15),
+            cur.z + (Math.random() - 0.5) * 0.85
+          );
+          bPts.push(cur);
+        }
+        addBoltChannel(bPts, 0.085, 12);
+      }
+
+      // Cloud sheet-lightning flash right where the bolt exits the thundercloud
+      const cloudGlow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.textures.glowSprite,
+          color: 0xbae6fd,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         })
       );
-      g.add(sheath);
-      beam = bolt;
+      cloudGlow.position.set(0, boltHeight - 0.6, 0);
+      cloudGlow.scale.setScalar(9.5 * scaleMult);
+      g.add(cloudGlow);
+
+      // Blinding ground impact corona
+      const impactGlow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.textures.glowSprite,
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      impactGlow.position.set(0, 0.85, 0.15);
+      impactGlow.scale.setScalar(5.5 * scaleMult);
+      g.add(impactGlow);
+
+      // Ground electric shockwave ring
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.65, 1.05, 28), ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.y = 0.14;
+      g.add(ringMesh);
+
+      // Crackling ground plasma spark streaks shooting outward on impact
+      const sparks: THREE.Mesh[] = [];
+      const sparkDirs: THREE.Vector3[] = [];
+      for (let s = 0; s < 8; s++) {
+        const ang = (s / 8) * Math.PI * 2 + Math.random() * 0.4;
+        const spark = new THREE.Mesh(
+          new THREE.BoxGeometry(0.09, 0.52, 0.09),
+          new THREE.MeshBasicMaterial({
+            color: s % 2 === 0 ? 0xffffff : 0x38bdf8,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        spark.position.set(0, 0.25, 0);
+        g.add(spark);
+        sparks.push(spark);
+        sparkDirs.push(new THREE.Vector3(Math.cos(ang), 1.05 + Math.random() * 0.9, Math.sin(ang)));
+      }
+
+      lightning = {
+        boltPivot,
+        coreMats,
+        sheathMats,
+        haloMats,
+        cloudGlow,
+        impactGlow,
+        ringMesh,
+        ringMat,
+        sparks,
+        sparkDirs,
+      };
     } else if (h.ultType === 'air_missiles') {
       // Finned air-to-ground missile with smoke plume + roaring fighter jet silhouette overhead
       const missile = new THREE.Group();
@@ -299,7 +461,7 @@ export class SkyUltimateManager {
     }
 
     this.group.add(g);
-    return { group: g, beam, jet, ufo, ultType: h.ultType };
+    return { group: g, beam, jet, ufo, lightning, ultType: h.ultType };
   }
 
   public update(
@@ -347,13 +509,96 @@ export class SkyUltimateManager {
       const tx = h.targetX * WORLD_SCALE;
       const tz = h.targetZ;
 
-      if (h.ultType === 'lightning') {
+      if (h.ultType === 'lightning' && vis.lightning) {
+        const L = vis.lightning;
         vis.group.position.set(tx, 0, tz);
-        vis.group.visible = t < 0.78;
-        if (t < 0.35) {
-          peakFlash = 48;
+        vis.group.visible = t < 1;
+
+        // 4-Phase Realistic Lightning Timeline:
+        // 0.00-0.22: Stepped leader rips down from storm clouds
+        // 0.22-0.38: Peak white-hot return stroke + huge ground corona + shockwave
+        // 0.38-0.72: Rapid electric double/triple restrike flicker
+        // 0.72-1.00: Ionized cyan/violet plasma afterglow fades out
+        let coreOp = 0;
+        let sheathOp = 0;
+        let haloOp = 0;
+        let boltReveal = 1;
+        let flashBoost = 0;
+
+        if (t < 0.22) {
+          boltReveal = Math.max(0.06, t / 0.22);
+          coreOp = 0.55;
+          sheathOp = 0.5;
+          haloOp = 0.28;
+          flashBoost = 0.35;
+        } else if (t < 0.38) {
+          boltReveal = 1;
+          coreOp = 1.0;
+          sheathOp = 0.95;
+          haloOp = 0.58;
+          flashBoost = 1.0;
+        } else if (t < 0.72) {
+          const restrike = (t - 0.38) / 0.34;
+          // Crisp electric pulse pattern (two strong restrikes with brief dim dips)
+          const pulse =
+            restrike < 0.16 ? 0.25 :
+            restrike < 0.34 ? 0.96 :
+            restrike < 0.52 ? 0.2 :
+            restrike < 0.72 ? 0.85 :
+            0.35;
+          coreOp = pulse;
+          sheathOp = 0.35 + pulse * 0.55;
+          haloOp = 0.22 + pulse * 0.3;
+          flashBoost = pulse * 0.85;
+        } else {
+          const fade = Math.max(0, 1 - (t - 0.72) / 0.28);
+          coreOp = fade * fade * 0.45;
+          sheathOp = fade * 0.55;
+          haloOp = fade * 0.4;
+          flashBoost = fade * 0.25;
+        }
+
+        L.boltPivot.scale.set(0.88 + flashBoost * 0.24, boltReveal, 0.88 + flashBoost * 0.24);
+        for (const m of L.coreMats) m.opacity = coreOp;
+        for (const m of L.sheathMats) m.opacity = sheathOp;
+        for (const m of L.haloMats) m.opacity = haloOp;
+
+        const cMat = L.cloudGlow.material as THREE.SpriteMaterial;
+        cMat.opacity = Math.min(1, 0.25 + flashBoost * 0.75);
+        L.cloudGlow.scale.setScalar(8.5 + flashBoost * 5.2);
+
+        const impactT = Math.max(0, (t - 0.2) / 0.8);
+        const iMat = L.impactGlow.material as THREE.SpriteMaterial;
+        iMat.opacity = t < 0.2 ? 0.12 : Math.max(0, (1 - impactT) * (0.45 + flashBoost * 0.6));
+        L.impactGlow.scale.setScalar(3.2 + Math.sin(Math.min(1, impactT * 1.8) * Math.PI) * 5.6);
+
+        // Expanding electric ground shockwave ring
+        L.ringMesh.scale.setScalar(1 + impactT * 6.2);
+        L.ringMat.opacity = t < 0.22 ? 0 : Math.max(0, (1 - impactT) * 0.82);
+
+        // Crackling plasma sparks burst outward from impact
+        for (let s = 0; s < L.sparks.length; s++) {
+          const spark = L.sparks[s];
+          const dir = L.sparkDirs[s];
+          const sm = spark.material as THREE.MeshBasicMaterial;
+          if (t < 0.22) {
+            sm.opacity = 0;
+          } else {
+            const st = Math.min(1, (t - 0.22) / 0.58);
+            spark.position.set(
+              dir.x * st * 3.8,
+              0.25 + dir.y * st * 3.4 - st * st * 2.1,
+              dir.z * st * 2.2
+            );
+            spark.rotation.set(st * 8 + s, st * 5, s * 0.7);
+            sm.opacity = Math.max(0, (1 - st) * 0.95);
+          }
+        }
+
+        if (flashBoost > 0.2) {
+          peakFlash = Math.max(peakFlash, 24 + flashBoost * 56);
           flashX = tx;
-          flashColor = 0x38bdf8;
+          flashColor = 0xe0f2fe;
         }
       } else if (h.ultType === 'drone_lasers') {
         vis.group.position.set(tx, 0, tz);
@@ -426,9 +671,17 @@ export class SkyUltimateManager {
     if (peakFlash > 0) {
       this.flashLight.color.setHex(flashColor);
       this.flashLight.intensity = peakFlash;
-      this.flashLight.position.set(flashX, 5.5, 2.5);
+      this.flashLight.position.set(flashX, 7.5, 3.2);
+      if (hasLightning) {
+        this.stormCloudMat.emissive.setHex(0x38bdf8);
+        this.stormCloudMat.emissiveIntensity = Math.min(1.65, 0.55 + peakFlash / 58);
+      }
     } else {
-      this.flashLight.intensity *= 0.78;
+      this.flashLight.intensity *= 0.86;
+      if (hasLightning) {
+        this.stormCloudMat.emissive.setHex(0x0f172a);
+        this.stormCloudMat.emissiveIntensity = 0.7;
+      }
     }
   }
 

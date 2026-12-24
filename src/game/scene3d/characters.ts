@@ -192,9 +192,11 @@ function createHpBarAndShadow(
       side: THREE.DoubleSide,
       depthTest: false,
       depthWrite: false,
+      transparent: true,
+      opacity: 1,
     })
   );
-  hpBarFill.position.set(-innerW / 2, 0, 0.01);
+  hpBarFill.position.set(-innerW / 2, 0, 0.012);
   hpBarFill.renderOrder = 26;
   hpBarGroup.add(hpBarFill);
 
@@ -844,6 +846,8 @@ export function buildUnitRig(
         side: THREE.DoubleSide,
         depthTest: false,
         depthWrite: false,
+        transparent: true,
+        opacity: 0.92,
       })
     );
     tBg.position.set(0, -0.22, 0.005);
@@ -859,6 +863,8 @@ export function buildUnitRig(
         side: THREE.DoubleSide,
         depthTest: false,
         depthWrite: false,
+        transparent: true,
+        opacity: 1,
       })
     );
     heroTimerFill.position.set(-0.885, -0.22, 0.012);
